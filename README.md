@@ -33,3 +33,12 @@ docker compose up -d --build
 - Automate job searching.
 - Reduce time spent monitoring job vacancies.
 - Improve job matching using AI.
+
+## Tech Stack
+
+- JavaScript
+- Node.js
+- SQLite
+- Telegram Bot API
+- Docker
+- Ollama (optional AI integration)
