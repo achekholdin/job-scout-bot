@@ -27,3 +27,9 @@ docker compose up -d --build
 ```
 
 Перед переходом на Docker останови Node-копию. Docker использует отдельную базу в volume; перенос истории описан в инструкции.
+
+## Project Goals
+
+- Automate job searching.
+- Reduce time spent monitoring job vacancies.
+- Improve job matching using AI.
