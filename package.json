@@ -1,0 +1,23 @@
+{
+  "name": "telegram-job-scout",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Personal Telegram job monitor with configurable searches and optional local AI",
+  "engines": {
+    "node": ">=24.0.0 <25"
+  },
+  "scripts": {
+    "start": "node --env-file=.env src/main.js",
+    "setup": "node scripts/setup.js",
+    "test": "node --test",
+    "check": "node scripts/check.js",
+    "demo": "node scripts/demo.js"
+  },
+  "dependencies": {
+    "cheerio": "1.2.0",
+    "imapflow": "2.0.0",
+    "mailparser": "3.9.24",
+    "robots-parser": "3.0.1"
+  }
+}
