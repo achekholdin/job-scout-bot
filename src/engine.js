@@ -4,19 +4,27 @@ import { assess } from './ai.js';
 import { jobMessage } from './telegram.js';
 export class Engine {
   constructor(store,tg,owner,collector=collect) {Object.assign(this,{store,tg,owner,collector});this.busy=false;this.sending=false;}
+  hasActiveSearches() {
+    return this.store.all('searches').some(search=>search.enabled);
+  }
   async scan() {
     if(this.busy) return 'Проверка уже идёт.';
+    if(!this.hasActiveSearches()) return 'Нет активных фильтров. Добавьте или включите поиск.';
     this.busy=true;let total=0, errors=0;
     try {
       for(const s of this.store.all('sources').filter(s=>s.enabled)) {
+        if(!this.hasActiveSearches()) break;
         if((s.nextTry||0)>Date.now()) continue;
         try {
           const result=await this.collector(s);
+          const searches=this.store.all('searches');
+          if(!searches.some(search=>search.enabled)) break;
           const current=this.store.get('sources',s.id);
           if(!current?.enabled) continue;
           const record={...current,...('cursor' in result?{cursor:result.cursor}:{}),failures:0,nextTry:0,lastSuccess:Date.now(),lastCount:result.jobs.length,error:'',warning:result.warning||''};
-          total+=this.store.ingest(result.jobs,record,this.store.all('searches')).queued;
+          total+=this.store.ingest(result.jobs,record,searches).queued;
         }catch(e) {
+          if(!this.hasActiveSearches()) break;
           errors++;const current=this.store.get('sources',s.id);if(!current) continue;
           const failures=(current.failures||0)+1;
           this.store.put('sources',s.id,{...current,failures,error:safeError(e),nextTry:Date.now()+Math.min(1440,30*2**Math.min(failures-1,6))*60000});
@@ -64,7 +72,7 @@ export class Engine {
   }
   async tick() {
     const c=this.store.config();
-    if(!c.paused&&Date.now()>=c.nextScan) await this.scan();
+    if(!c.paused&&Date.now()>=c.nextScan&&this.hasActiveSearches()) await this.scan();
     await this.deliver();
   }
 }

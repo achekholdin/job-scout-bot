@@ -14,9 +14,20 @@ export class Telegram {
   abortPolling() {this.pollController?.abort();}
   send(chat,text,markup) {return this.call('sendMessage',{chat_id:chat,text:text.slice(0,4000),link_preview_options:{is_disabled:true},...(markup?{reply_markup:markup}:{})});}
 }
-export const menu={inline_keyboard:[[{text:'Мои поиски',callback_data:'searches'},{text:'Источники',callback_data:'sources'}],[{text:'Фильтры',callback_data:'filters'},{text:'Статус',callback_data:'status'}],[{text:'Проверить',callback_data:'scan'},{text:'Пауза / запуск',callback_data:'toggle'}],[{text:'Добавить поиск',callback_data:'add'},{text:'Помощь',callback_data:'help'}]]};
+export const menu={inline_keyboard:[[{text:'Мои поиски',callback_data:'searches'},{text:'Источники',callback_data:'sources'}],[{text:'Фильтры',callback_data:'filters'},{text:'Статус',callback_data:'status'}],[{text:'Принудительный запуск',callback_data:'scan'},{text:'Пауза / запуск',callback_data:'toggle'}],[{text:'Добавить поиск',callback_data:'add'},{text:'Помощь',callback_data:'help'}]]};
 export function jobMessage(j,hits,ai='') {
   const s=j.salary;
-  const salary=s?`${s.max??'?'} ${s.currency||''} / ${s.period||'?'} (${s.kind||'unknown'})`:'не указана';
-  return `🔎 ${j.title}\nКомпания: ${j.company||'не указана'}\nЛокация: ${j.location||'не указана'}\nФормат: ${j.mode||'не указан'}\nЗарплата: ${salary}\nИсточник: ${j.source}\nПоиски: ${hits.join(', ')}${j.email?'\nИз email-уведомления: описание и дополнительные поля могут отсутствовать.':''}${ai?'\n\n'+ai:''}\n\n${j.url}`.slice(0,3900);
+  const salary=Number.isFinite(s?.max)
+    ? `${s.max}${s.currency?` ${s.currency}`:''}${s.period?` / ${s.period}`:''}${s.kind&&s.kind!=='unknown'?` (${s.kind})`:''}`
+    : '';
+  const lines=[`🔎 ${j.title}`];
+  if(j.company?.trim()) lines.push(`Компания: ${j.company}`);
+  if(j.location?.trim()) lines.push(`Локация: ${j.location}`);
+  if(j.mode?.trim()&&j.mode!=='unknown') lines.push(`Формат: ${j.mode}`);
+  if(salary) lines.push(`Зарплата: ${salary}`);
+  lines.push(`Источник: ${j.source}`,`Поиски: ${hits.join(', ')}`);
+  if(j.email) lines.push('Из email-уведомления: описание и дополнительные поля могут отсутствовать.');
+  if(ai) lines.push('',ai);
+  lines.push('',j.url);
+  return lines.join('\n').slice(0,3900);
 }
