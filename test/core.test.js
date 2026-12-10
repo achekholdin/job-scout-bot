@@ -5,7 +5,7 @@ import { setField,Commands } from '../src/commands.js';
 import { Store } from '../src/db.js';
 import { parseHtml,parseEmail } from '../src/sources.js';
 import { Engine } from '../src/engine.js';
-import { Telegram } from '../src/telegram.js';
+import { Telegram,jobMessage } from '../src/telegram.js';
 import { checkUrl } from '../src/net.js';
 import { mkdtempSync,rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -126,7 +126,7 @@ test('Telegram filter editor saves button choices and replies to the active prom
  const click=label=>{
    const item=messages.at(-1).markup.inline_keyboard.flat().find(b=>b.text===label);
    assert.ok(item,`Missing button: ${label}`);
-   return commands.handle({callback_query:{id:'click',from,message:{chat},data:item.callback_data}});
+   return commands.handle({callback_query:{id:'click',from,message:{chat,message_id:messages.length},data:item.callback_data}});
  };
  try {
    await send('/menu');
@@ -151,7 +151,46 @@ test('Telegram filter editor saves button choices and replies to the active prom
    await send('/cancel');
    await send('Other search',cancelledPromptId);
    assert.equal(db.get('searches',1).name,'QA');
+   await send('/filter 1');
+   await click('Удалить фильтр');
+   assert.equal(db.all('searches').length,0);
  } finally {db.close();}
+});
+test('manual button bypasses the timer and stopping the last filter discards in-flight results',async()=>{
+ const db=setup(),messages=[];
+ db.patch({nextScan:Date.now()+60000});
+ let finish;
+ const sourceResult=new Promise(resolve=>{finish=resolve;});
+ let calls=0;
+ const tg={call:async()=>{},send:async(_,text)=>{messages.push(text);}};
+ const engine=new Engine(db,tg,42,async()=>{calls++;return sourceResult;});
+ const commands=new Commands(db,tg,42,engine);
+ const click=()=>commands.handle({callback_query:{
+   id:'click',data:'scan',from:{id:42},message:{chat:{id:42,type:'private'}}
+ }});
+ try {
+   await engine.tick();
+   assert.equal(calls,0);
+   await click();
+   assert.equal(calls,1);
+   await click();
+   assert.equal(messages.at(-1),'Поиск уже в процессе, ожидайте результат');
+   db.remove('searches',1);
+   finish({jobs:[job()]});
+   await new Promise(resolve=>setImmediate(resolve));
+   assert.equal(db.stats().jobs,0);
+   db.patch({nextScan:0});
+   await engine.tick();
+   await click();
+   assert.equal(calls,1);
+   assert.match(messages.at(-1),/Нет активных фильтров/);
+ } finally {db.close();}
+});
+test('vacancy message omits missing fields and displays a known salary',()=>{
+ const missing=jobMessage(job(1,{salary:{max:null}}),['QA']);
+ assert.doesNotMatch(missing,/Компания:|Локация:|Формат:|Зарплата:/);
+ const known=jobMessage(job(2,{company:'Example',location:'Sofia',mode:'hybrid',salary:{max:3000,currency:'EUR',period:'month',kind:'net'}}),['QA']);
+ assert.match(known,/Компания: Example\nЛокация: Sofia\nФормат: hybrid\nЗарплата: 3000 EUR \/ month \(net\)/);
 });
 test('unsafe source host rejected',()=>{assert.throws(()=>checkUrl('http://127.0.0.1'));assert.throws(()=>checkUrl('https://evil.example'));assert.throws(()=>checkUrl('https://dev.bg:8443'));assert.equal(checkUrl('https://dev.bg/').hostname,'dev.bg');});
 test('Telegram API failure sanitizes token and respects retry_after',async()=>{
