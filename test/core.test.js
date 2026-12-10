@@ -114,6 +114,45 @@ test('authorized user can create and configure searches through Telegram',async(
  await send('/add My QA | Manual QA, QA Engineer');await send('/set 2 locations Sofia, София');await send('/set 2 salary 2800 EUR month net');
  assert.equal(db.get('searches',2).salaryMin,2800);assert.equal(db.get('searches',2).locations.length,2);assert.equal(messages.length,3);db.close();
 });
+test('Telegram filter editor saves button choices and replies to the active prompt',async()=>{
+ const db=setup(), messages=[];
+ const tg={
+   call:async()=>{},
+   send:async(_,text,markup)=>({message_id:messages.push({text,markup})})
+ };
+ const commands=new Commands(db,tg,'42',{});
+ const from={id:42}, chat={id:42,type:'private'};
+ const send=(text,messageId)=>commands.handle({message:{from,chat,text,reply_to_message:{message_id:messageId}}});
+ const click=label=>{
+   const item=messages.at(-1).markup.inline_keyboard.flat().find(b=>b.text===label);
+   assert.ok(item,`Missing button: ${label}`);
+   return commands.handle({callback_query:{id:'click',from,message:{chat},data:item.callback_data}});
+ };
+ try {
+   await send('/menu');
+   await click('Фильтры');
+   await click('1. QA');
+   await click('Формат работы');
+   await click('Удалённо');
+   assert.equal(db.get('searches',1).mode,'remote');
+
+   await click('Минимальная зарплата');
+   const promptId=messages.length;
+   assert.equal(messages.at(-1).markup.force_reply,true);
+   await send('2800 EUR month net',promptId-1);
+   assert.equal(db.get('searches',1).salaryMin,0);
+   await send('2800',promptId);
+   assert.equal(db.get('searches',1).salaryMin,0);
+   await send('2800 EUR month net',promptId);
+   assert.equal(db.get('searches',1).salaryMin,2800);
+
+   await click('Название');
+   const cancelledPromptId=messages.length;
+   await send('/cancel');
+   await send('Other search',cancelledPromptId);
+   assert.equal(db.get('searches',1).name,'QA');
+ } finally {db.close();}
+});
 test('unsafe source host rejected',()=>{assert.throws(()=>checkUrl('http://127.0.0.1'));assert.throws(()=>checkUrl('https://evil.example'));assert.throws(()=>checkUrl('https://dev.bg:8443'));assert.equal(checkUrl('https://dev.bg/').hostname,'dev.bg');});
 test('Telegram API failure sanitizes token and respects retry_after',async()=>{
  const tg=new Telegram('123:SECRET',async()=>({json:async()=>({ok:false,error_code:429,description:'SECRET',parameters:{retry_after:99}})}));
