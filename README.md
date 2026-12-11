@@ -30,6 +30,8 @@ docker compose up -d --build
 
 ## Project Goals
 
+Изменения по версиям описаны в [CHANGELOG.md](CHANGELOG.md). Версия запущенного бота доступна через `/version`.
+
 - Automate job searching.
 - Reduce time spent monitoring job vacancies.
 - Improve job matching using AI.

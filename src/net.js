@@ -2,7 +2,7 @@ import robotsParser from 'robots-parser';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 export const agent = 'PersonalJobScout/1.0';
-const allowed = new Set(['dev.bg','boards-api.greenhouse.io','api.lever.co','api.eu.lever.co',...(process.env.SOURCE_HOSTS||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean)]);
+const allowed = new Set(['dev.bg','boards-api.greenhouse.io','api.lever.co','api.eu.lever.co','api.ashbyhq.com','api.adzuna.com',...(process.env.SOURCE_HOSTS||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean)]);
 export function checkUrl(raw) {
   const u = new URL(raw);
   if(u.protocol!=='https:' || (u.port && u.port!=='443') || u.username || u.password || isIP(u.hostname) || !allowed.has(u.hostname)) throw Error('Хост не разрешён. Добавьте точное имя в SOURCE_HOSTS и перезапустите.');

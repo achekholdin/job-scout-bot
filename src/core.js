@@ -30,6 +30,7 @@ export function phrase(text, term) {
 }
 export const any = (text, terms) => terms.some(t => phrase(text, t));
 const europeanCodes='AD AL AT BA BE BG BY CH CY CZ DE DK EE ES FI FO FR GB GG GI GR HR HU IE IM IS IT JE LI LT LU LV MC MD ME MK MT NL NO PL PT RO RS RU SE SI SJ SK SM TR UA VA XK'.split(' ');
+const eeaCodes='AT BE BG HR CY CZ DK EE FI FR DE GR HU IS IE IT LV LI LT LU MT NL NO PL PT RO SK SI ES SE'.split(' ');
 const countryNames=['en','bg','ru'].map(language=>new Intl.DisplayNames(language,{type:'region'}));
 const names=new Map(europeanCodes.map(code=>[code,countryNames.map(display=>display.of(code))]));
 const bulgariaCities=['Sofia','София','Sofiya','Plovdiv','Пловдив','Varna','Варна','Burgas','Бургас','Ruse','Русе','Stara Zagora','Стара Загора','Veliko Tarnovo','Велико Търново','Pleven','Плевен','Blagoevgrad','Благоевград'];
@@ -46,8 +47,35 @@ function matchesRegion(job, regions) {
   };
   const inBulgaria=hasCountry('BG')||(!countries.length&&any(location,bulgariaCities));
   if(regions.includes('bulgaria')&&inBulgaria) return true;
+  if(regions.includes('eea')&&(eeaCodes.some(hasCountry)||(!countries.length&&any(location,['EU','EEA','ЕС','ЕЭЗ'])))) return true;
   return regions.includes('eu')&&(inBulgaria||europeanCodes.some(hasCountry)||
     (!countries.length&&any(location,['Europe','EU','Европа','UK',...europeCities])));
+}
+
+export function remoteEligibility(job, country) {
+  if (job.mode && job.mode !== 'unknown' && job.mode !== 'remote') return false;
+  if (job.mode !== 'remote'&&!job.remoteCountries?.length) return null;
+  const countries=(job.remoteCountries||[]).map(norm).filter(Boolean);
+  if (countries.length) {
+    const aliases=[country,...countryNames.map(display=>display.of(country))].map(norm);
+    return countries.some(value=>aliases.includes(value));
+  }
+  const text=`${job.title} ${job.location} ${job.description || ''}`;
+  if (/\b(?:US|USA|United States)\s+only\b/i.test(text)) return country==='US';
+  if (/\b(?:UK|United Kingdom)\s+only\b/i.test(text)) return country==='GB';
+  if (/\bEEA\s+only\b/i.test(text)) return eeaCodes.includes(country);
+  if (/\bEU\s+only\b/i.test(text)) return eeaCodes.includes(country)&&!['IS','LI','NO'].includes(country);
+  if (/\b(?:remote worldwide|work from anywhere in the world|worldwide remote)\b/i.test(text)) return true;
+  return null;
+}
+
+export function mobilitySupport(description) {
+  const text=norm(description);
+  const relocation=/\b(?:no relocation (?:support|assistance)|relocation (?:is )?not (?:available|provided|offered))\b/u.test(text) ? false :
+    /\b(?:we (?:offer|provide) relocation (?:support|assistance)|relocation (?:support|assistance) (?:is )?(?:available|provided|offered))\b/u.test(text) ? true : null;
+  const visa=/\b(?:no visa sponsorship|(?:cannot|do not) sponsor (?:work )?visas|visa sponsorship (?:is )?not (?:available|provided|offered))\b/u.test(text) ? false :
+    /\b(?:we (?:offer|provide) visa sponsorship|visa sponsorship (?:is )?(?:available|provided|offered))\b/u.test(text) ? true : null;
+  return {relocation,visa};
 }
 
 export function matches(job, s) {
@@ -55,6 +83,14 @@ export function matches(job, s) {
   const text = s.scope === 'all' ? `${job.title} ${job.description || ''}` : job.title;
   if ((s.keywords.length && !any(text, s.keywords)) || any(text, s.exclude)) return false;
   const unknownOk = s.unknown === 'allow';
+  if (s.remoteFrom) {
+    const eligible=remoteEligibility(job,s.remoteFrom);
+    if (eligible===false || (eligible===null&&!unknownOk)) return false;
+  }
+  if (s.mobility && s.mobility !== 'any') {
+    const support=mobilitySupport(job.description)[s.mobility];
+    if (support===false || (support===null&&!unknownOk)) return false;
+  }
   if (s.regions?.length && !s.regions.includes('worldwide') && !matchesRegion(job,s.regions)) return false;
   if (s.locations.length && !(job.location ? any(job.location, s.locations) : unknownOk)) return false;
   if (s.levels.length && !(job.level ? any(job.level, s.levels) : unknownOk)) return false;
@@ -63,8 +99,11 @@ export function matches(job, s) {
   } else if (s.mode !== 'any' && !(job.mode ? job.mode === s.mode : unknownOk)) return false;
   if (s.salaryMin) {
     const v = job.salary;
-    const comparable = v && v.currency === s.salaryCurrency && v.period === s.salaryPeriod && v.kind === s.salaryKind && Number.isFinite(v.max);
-    if (comparable ? v.max < s.salaryMin : !unknownOk) return false;
+    const annual={year:1,month:12};
+    const ratio=v?.period===s.salaryPeriod ? 1 :
+      s.salaryEquivalent ? annual[v?.period]/annual[s.salaryPeriod] : NaN;
+    const comparable = v && v.currency === s.salaryCurrency && v.kind === s.salaryKind && Number.isFinite(v.max) && Number.isFinite(ratio);
+    if (comparable ? v.max*ratio < s.salaryMin : !unknownOk) return false;
   }
   return true;
 }
@@ -79,7 +118,13 @@ export function normalizeJob(j) {
   const title = String(j.title || '').replace(/\s+/g,' ').trim().slice(0,250);
   if (title.length < 2) throw Error('Пустое название вакансии');
   const url = canonicalUrl(j.url);
-  return {...j, url, id:idFor(url), title, company:String(j.company||'').slice(0,150), location:String(j.location||'').slice(0,200), description:String(j.description||'').slice(0,14000), level: j.level || title.match(/\b(senior|junior|middle|mid|lead|principal|intern)\b/i)?.[0]?.toLowerCase() || ''};
+  let applyUrl;
+  if(j.applyUrl) {
+    try {canonicalUrl(j.applyUrl);applyUrl=new URL(j.applyUrl).href;} catch {}
+  }
+  const location=String(j.location||'').slice(0,200);
+  const mode=j.mode||(/^remote\b/i.test(location.trim())||/\bremote\s*$/i.test(title)?'remote':'');
+  return {...j, url, applyUrl, mode, id:idFor(url), title, company:String(j.company||'').slice(0,150), location, description:String(j.description||'').slice(0,14000), level: j.level || title.match(/\b(senior|junior|middle|mid|lead|principal|intern)\b/i)?.[0]?.toLowerCase() || ''};
 }
 export const list = s => s.split(',').map(x=>x.trim()).filter(Boolean).slice(0,30);
 export const sleep = ms => new Promise(r => setTimeout(r, ms));

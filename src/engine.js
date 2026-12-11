@@ -1,7 +1,11 @@
 import { collect } from './sources.js';
 import { matches,quietNow,sleep } from './core.js';
 import { assess } from './ai.js';
-import { jobMessage } from './telegram.js';
+import { jobMessage,jobActions } from './telegram.js';
+const sourceHost = source => source.type==='html' ? new URL(source.url).hostname :
+  ({devbg:'dev.bg',greenhouse:'boards-api.greenhouse.io',lever:source.region==='eu'?'api.eu.lever.co':'api.lever.co',
+    ashby:'api.ashbyhq.com',adzuna:'api.adzuna.com',email:'imap'})[source.type] || source.type;
+
 export class Engine {
   constructor(store,tg,owner,collector=collect) {Object.assign(this,{store,tg,owner,collector});this.busy=false;this.sending=false;}
   hasActiveSearches() {
@@ -12,27 +16,62 @@ export class Engine {
     if(!this.hasActiveSearches()) return 'Нет активных фильтров. Добавьте или включите поиск.';
     this.busy=true;let total=0, errors=0;
     try {
-      for(const s of this.store.all('sources').filter(s=>s.enabled)) {
-        if(!this.hasActiveSearches()) break;
-        if((s.nextTry||0)>Date.now()) continue;
+      const byHost=new Map();
+      for (const source of this.store.all('sources').filter(s=>s.enabled&&(s.nextTry||0)<=Date.now())) {
+        let host;
+        try {host=sourceHost(source);} catch {host='invalid';}
+        if(!byHost.has(host)) byHost.set(host,[]);
+        byHost.get(host).push(source);
+      }
+      const hosts=byHost.values();
+      const scanSource=async s=>{
+        if(!this.hasActiveSearches()||!this.store.get('sources',s.id)?.enabled) return;
         try {
           const result=await this.collector(s);
           const searches=this.store.all('searches');
-          if(!searches.some(search=>search.enabled)) break;
+          if(!searches.some(search=>search.enabled)) return;
           const current=this.store.get('sources',s.id);
-          if(!current?.enabled) continue;
+          if(!current?.enabled) return;
           const record={...current,...('cursor' in result?{cursor:result.cursor}:{}),failures:0,nextTry:0,lastSuccess:Date.now(),lastCount:result.jobs.length,error:'',warning:result.warning||''};
-          total+=this.store.ingest(result.jobs,record,searches).queued;
+          total+=this.store.ingest(result.jobs,record,searches,result.complete).queued;
         }catch(e) {
-          if(!this.hasActiveSearches()) break;
-          errors++;const current=this.store.get('sources',s.id);if(!current) continue;
+          if(!this.hasActiveSearches()) return;
+          const current=this.store.get('sources',s.id);if(!current?.enabled) return;
+          errors++;
           const failures=(current.failures||0)+1;
           this.store.put('sources',s.id,{...current,failures,error:safeError(e),nextTry:Date.now()+Math.min(1440,30*2**Math.min(failures-1,6))*60000});
         }
-      }
+      };
+      await Promise.all(Array.from({length:Math.min(3,byHost.size)},async()=>{
+        for(const sources of hosts) for(const source of sources) await scanSource(source);
+      }));
       this.store.patch({nextScan:Date.now()+this.store.config().interval*60000});
       return `Проверка завершена. Новых совпадений в очереди: ${total}. Ошибок источников: ${errors}. Подробности: /status`;
     }finally{this.busy=false;}
+  }
+  eligible(job) {
+    if(job.active===false||job.action==='hidden'||job.action==='applied'||!this.store.get('sources',job.sourceId)?.enabled) return [];
+    return this.store.all('searches').filter(search=>matches(job,search)).map(search=>search.name);
+  }
+  async deliverDigest(config, now=new Date()) {
+    const day=new Intl.DateTimeFormat('sv-SE',{timeZone:config.timezone,dateStyle:'short'}).format(now);
+    const hour=new Intl.DateTimeFormat('en-GB',{timeZone:config.timezone,hour:'2-digit',hourCycle:'h23'}).format(now);
+    if(config.lastDigest===day||Number(hour)<9) return;
+    const jobs=[];
+    let text='Ежедневная подборка';
+    for(const job of this.store.pending()) {
+      if(!this.eligible(job).length) {
+        this.store.suppress(job.id);
+        continue;
+      }
+      const item=`\n\n${job.title.slice(0,125)}${job.source?.startsWith('Adzuna ')?' · Adzuna':''}\n${job.applyUrl||job.url}`;
+      if(text.length+item.length>3900&&jobs.length) break;
+      text+=item;
+      jobs.push(job);
+    }
+    if(!jobs.length) return;
+    await this.tg.send(this.owner,text);
+    this.store.deliveredDigest(jobs.map(job=>job.id),day);
   }
   async deliver() {
     const config=this.store.config();
@@ -49,18 +88,26 @@ export class Engine {
           await sleep(1100);
         } catch(e) {this.store.patch({nextDelivery:Date.now()+Math.max(60,e.retryAfter||0)*1000});return;}
       }
+      if(this.store.config().deliveryMode==='daily') {
+        const c=this.store.config();
+        if(c.paused||quietNow(c)) return;
+        try {await this.deliverDigest(c);}
+        catch(e) {this.store.patch({nextDelivery:Date.now()+Math.max(60,e.retryAfter||0)*1000});}
+        return;
+      }
       for(const j of this.store.pending()) {
         let c=this.store.config(); if(c.paused||quietNow(c)) break;
-        const source=this.store.get('sources',j.sourceId);
-        const hits=this.store.all('searches').filter(s=>matches(j,s)).map(s=>s.name);
-        if(!source?.enabled||!hits.length) {this.store.suppress(j.id);continue;}
+        const profile=c.profile;
+        if(!this.eligible(j).length) {this.store.suppress(j.id);continue;}
         const ai=await assess(j,c);
         // Settings can change while the optional model is running.
         c=this.store.config();if(c.paused||quietNow(c)) break;
-        const currentHits=this.store.all('searches').filter(s=>matches(j,s)).map(s=>s.name);
-        if(!this.store.get('sources',j.sourceId)?.enabled||!currentHits.length){this.store.suppress(j.id);continue;}
+        const current=this.store.pending().find(job=>job.id===j.id);
+        if(!current) continue;
+        const currentHits=this.eligible(current);
+        if(!currentHits.length){this.store.suppress(j.id);continue;}
         try {
-          await this.tg.send(this.owner,jobMessage(j,currentHits,c.ai?ai:''));
+          await this.tg.send(this.owner,jobMessage(current,currentHits,c.ai&&c.profile===profile&&j.description===current.description?ai:''),jobActions(current));
           this.store.delivered(j.id);
         }catch(e) {
           this.store.patch({nextDelivery:Date.now()+Math.max(60,e.retryAfter||0)*1000});

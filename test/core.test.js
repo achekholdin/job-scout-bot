@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { canonicalUrl,normalizeJob,matches,phrase,defaultSearch,quietNow } from '../src/core.js';
 import { setField,Commands } from '../src/commands.js';
 import { Store } from '../src/db.js';
-import { parseHtml,parseEmail } from '../src/sources.js';
+import { parseHtml,parseEmail,collect } from '../src/sources.js';
+import { DatabaseSync } from 'node:sqlite';
 import { Engine } from '../src/engine.js';
 import { Telegram,jobMessage } from '../src/telegram.js';
 import { checkUrl } from '../src/net.js';
@@ -215,7 +216,7 @@ test('filter wizard supports back, multiselect, skip and cancellation',async()=>
    await send('European QA');
    await send('QA Engineer, Tester');
    await click('Дальше');
-   await click('EU');
+   await click('Европа');
    await click('Bulgaria');
    await click('Дальше');
    await click('Remote');
@@ -246,6 +247,156 @@ test('filter wizard supports back, multiselect, skip and cancellation',async()=>
    await click('Отмена');
    assert.match(messages.get(latest).text,/Создание фильтра отменено/);
    assert.equal(db.all('searches').length,3);
+ } finally {db.close();}
+});
+test('Ashby uses public board API and maps listed jobs and compensation',async()=>{
+ const source={id:2,type:'ashby',board:'example',name:'Ashby Example'};
+ const request=async url=>{
+   assert.equal(url,'https://api.ashbyhq.com/posting-api/job-board/example?includeCompensation=true');
+   return JSON.stringify({jobs:[
+     {isListed:false,title:'Hidden role'},
+     {title:'QA Engineer',jobUrl:'https://jobs.ashbyhq.com/example/1',applyUrl:'https://jobs.ashbyhq.com/example/1/application',
+      workplaceType:'Remote',location:'Berlin',publishedAt:'2026-01-02T00:00:00Z',
+      address:{postalAddress:{addressCountry:'DE'}},secondaryLocations:[{location:'Sofia',address:{addressCountry:'BG'}}],
+      descriptionPlain:'API testing',compensation:{summaryComponents:[{compensationType:'Salary',currencyCode:'EUR',interval:'1 YEAR',minValue:50000,maxValue:60000}]}}
+   ]});
+ };
+ const result=await collect(source,request);
+ assert.equal(result.complete,true);
+ assert.equal(result.jobs.length,1);
+ const [vacancy]=result.jobs;
+ assert.equal(vacancy.sourceId,2);
+ assert.equal(vacancy.mode,'remote');
+ assert.deepEqual(vacancy.countries,['DE','BG']);
+ assert.deepEqual(vacancy.salary,{min:50000,max:60000,currency:'EUR',period:'year',kind:'unknown'});
+ await assert.rejects(collect(source,async()=>JSON.stringify({jobs:[{}]})),/Неожиданный формат/);
+});
+test('Telegram registers Ashby boards and finds vacancies already in the catalog',async()=>{
+ const db=setup();
+ try {
+   const messages=[];
+   const commands=new Commands(db,{send:async (_owner,text,markup)=>messages.push({text,markup})},1,{});
+   const send=text=>commands.handle({message:{chat:{id:1,type:'private'},from:{id:1},text}});
+   await send('/source ashby DemoBoard');
+   const source=db.all('sources').find(entry=>entry.type==='ashby');
+   assert.equal(source.board,'DemoBoard');
+   const vacancy=job(1,{sourceId:source.id,description:'Playwright'});
+   db.ingest([vacancy],source,[]);
+   await send('/add browser tests | QA Engineer');
+   await send('/find 2 1 playwright');
+   assert.match(messages.at(-1).text,/Senior QA Engineer/);
+   assert.equal(messages.at(-1).markup.inline_keyboard[0][0].callback_data,`job show ${vacancy.id}`);
+   await send('/version');
+   assert.match(messages.at(-1).text,/^Job Scout \d+\.\d+\.\d+$/);
+ } finally {db.close();}
+});
+test('Adzuna searches a single market and preserves the redirect attribution',async()=>{
+ const previousId=process.env.ADZUNA_APP_ID;
+ const previousKey=process.env.ADZUNA_APP_KEY;
+ process.env.ADZUNA_APP_ID='fixture-id';
+ process.env.ADZUNA_APP_KEY='fixture-key';
+ try {
+   const source={id:2,type:'adzuna',market:'gb',query:'QA Engineer',name:'Adzuna GB'};
+   const result=await collect(source,async raw=>{
+     const url=new URL(raw);
+     assert.equal(url.pathname,'/v1/api/jobs/gb/search/1');
+     assert.equal(url.searchParams.get('what'),'QA Engineer');
+     assert.equal(url.searchParams.get('app_key'),'fixture-key');
+     return JSON.stringify({results:[{
+       title:'QA Engineer',redirect_url:'http://adzuna.co.uk/jobs/land/ad/123?utm_source=fixture',
+       description:'Browser testing',salary_is_predicted:1,salary_max:40000
+     }]});
+   });
+   assert.equal(result.complete,false);
+   assert.equal(result.jobs[0].applyUrl,'https://adzuna.co.uk/jobs/land/ad/123?utm_source=fixture');
+   assert.equal(result.jobs[0].salary,null);
+   assert.deepEqual(result.jobs[0].countries,['GB']);
+ } finally {
+   if(previousId===undefined) delete process.env.ADZUNA_APP_ID;
+   else process.env.ADZUNA_APP_ID=previousId;
+   if(previousKey===undefined) delete process.env.ADZUNA_APP_KEY;
+   else process.env.ADZUNA_APP_KEY=previousKey;
+ }
+});
+test('remote eligibility distinguishes office location, restrictions and missing data',()=>{
+ const search={...defaultSearch,remoteFrom:'BG',unknown:'reject'};
+ assert.equal(matches(job(1,{mode:'remote',countries:['BG']}),search),false);
+ assert.equal(matches(job(2,{mode:'remote',description:'US only'}),{...search,unknown:'allow'}),false);
+ assert.equal(matches(job(3,{mode:'remote',description:'EU only'}),search),true);
+ assert.equal(matches(job(4,{mode:'remote',remoteCountries:['Bulgaria']}),search),true);
+ assert.equal(matches(job(5,{mode:'onsite',remoteCountries:['BG']}),search),false);
+ assert.equal(matches(job(6,{location:'London',countries:['GB']}),{...defaultSearch,regions:['eea']}),false);
+ assert.equal(matches(job(7,{location:'Remote, US only'}),{...search,unknown:'allow'}),false);
+ assert.equal(matches(job(8,{description:'We provide relocation support.'}),{...defaultSearch,mobility:'relocation',unknown:'reject'}),true);
+});
+test('salary equivalence is opt-in and keeps the declared currency and salary kind',()=>{
+ const vacancy=job(1,{salary:{max:60000,currency:'EUR',period:'year',kind:'gross'}});
+ const search=setField({...defaultSearch,unknown:'reject'},'salary','5000 EUR month gross equivalent');
+ assert.equal(matches(vacancy,search),true);
+ assert.equal(matches(vacancy,{...search,salaryCurrency:'GBP'}),false);
+ assert.equal(matches(vacancy,{...search,salaryEquivalent:false}),false);
+});
+test('catalog migration indexes old vacancies and preserves actions and open publications',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'job-scout-catalog-')), path=join(dir,'jobs.sqlite');
+ let db;
+ try {
+   const legacy=new DatabaseSync(path);
+   legacy.exec(`CREATE TABLE jobs(id TEXT PRIMARY KEY,data TEXT NOT NULL,first_seen INTEGER NOT NULL);
+     CREATE TABLE sources(id INTEGER PRIMARY KEY,data TEXT NOT NULL);
+     INSERT INTO sources VALUES(1,'{"enabled":true,"type":"ashby"}'),(2,'{"enabled":true,"type":"email"}');`);
+   const vacancy=job(1,{description:'Playwright regression testing',applyUrl:'https://example.com/role/1'});
+   legacy.prepare('INSERT INTO jobs VALUES(?,?,?)').run(vacancy.id,JSON.stringify(vacancy),1);
+   legacy.close();
+   db=new Store(path);
+   assert.equal(db.catalog({...defaultSearch,enabled:false},1,5,'playwright').jobs[0].id,vacancy.id);
+   db.ingest([vacancy],db.get('sources',1),[],true);
+   db.ingest([job(2,{sourceId:2,applyUrl:vacancy.applyUrl})],db.get('sources',2),[]);
+   assert.equal(db.stats().jobs,1);
+   assert.equal(db.getJob(vacancy.id).description,'Playwright regression testing');
+   db.setJobAction(vacancy.id,'saved');
+   db.ingest([],db.get('sources',1),[],true);
+   assert.equal(db.getJob(vacancy.id).active,true);
+   assert.equal(db.catalog(defaultSearch,1,5,'playwright').jobs.length,0);
+   db.remove('sources',2);
+   assert.equal(db.catalog(defaultSearch).jobs.length,0);
+   assert.equal(db.trackedJobs('saved')[0].active,false);
+ } finally {db?.close();rmSync(dir,{recursive:true});}
+});
+test('catalog paginates old matches and enrichment can enqueue a previously ineligible vacancy',()=>{
+ const db=setup();
+ try {
+   const search={...defaultSearch,remoteFrom:'BG',unknown:'reject'};
+   const vacancy=job(1,{mode:'remote'});
+   db.ingest([vacancy,job(2),job(3)],db.get('sources',1),[search]);
+   assert.equal(db.pending().length,0);
+   const page=db.catalog(defaultSearch,1,2);
+   assert.equal(page.jobs.length,2);
+   assert.equal(page.hasMore,true);
+   assert.equal(db.catalog(defaultSearch,2,2).jobs.length,1);
+   db.ingest([{...vacancy,remoteCountries:['BG']}],db.get('sources',1),[search]);
+   assert.equal(db.pending()[0].id,vacancy.id);
+   db.setJobAction(vacancy.id,'hidden');
+   assert.equal(db.catalog(search).jobs.length,0);
+ } finally {db.close();}
+});
+test('daily digest observes local time and marks one delivery per day',async()=>{
+ const db=setup();
+ try {
+   db.patch({timezone:'Europe/Sofia',deliveryMode:'daily'});
+   db.ingest([job(1)],db.get('sources',1),db.all('searches'));
+   const messages=[];
+   const engine=new Engine(db,{send:async (_owner,text)=>messages.push(text)},1);
+   await engine.deliverDigest(db.config(),new Date('2026-01-02T06:59:00Z'));
+   assert.equal(messages.length,0);
+   await engine.deliverDigest(db.config(),new Date('2026-01-02T07:00:00Z'));
+   assert.match(messages[0],/Ежедневная подборка/);
+   assert.equal(db.pending().length,0);
+   db.ingest([job(2)],db.get('sources',1),db.all('searches'));
+   await engine.deliverDigest(db.config(),new Date('2026-01-02T12:00:00Z'));
+   assert.equal(messages.length,1);
+   assert.equal(db.pending().length,1);
+   await engine.deliverDigest(db.config(),new Date('2026-01-03T07:00:00Z'));
+   assert.equal(messages.length,2);
  } finally {db.close();}
 });
 test('vacancy message omits missing fields and displays a known salary',()=>{

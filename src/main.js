@@ -6,6 +6,7 @@ import { Telegram } from './telegram.js';
 import { Engine } from './engine.js';
 import { Commands } from './commands.js';
 import { sleep } from './core.js';
+import build from '../package.json' with { type: 'json' };
 const token=process.env.TELEGRAM_BOT_TOKEN,owner=process.env.TELEGRAM_OWNER_ID;
 if(!/^\d+:[\w-]+$/.test(token||'')||!/^\d+$/.test(owner||'')) {console.error('Заполните TELEGRAM_BOT_TOKEN и TELEGRAM_OWNER_ID в .env. Выполните npm run setup.');process.exit(1);}
 const dir=resolve(process.env.DATA_DIR||'./data');mkdirSync(dir,{recursive:true,mode:0o700});
@@ -22,18 +23,22 @@ try {
 process.on('exit',()=>{try{unlinkSync(lock);}catch{}});
 const store=new Store(join(dir,'jobs.sqlite'),process.env.TIMEZONE||'Europe/Sofia');
 const tg=new Telegram(token), engine=new Engine(store,tg,owner), commands=new Commands(store,tg,owner,engine);
-let stopped=false,ticking=false;
+let stopped=false;
 const stop=()=>{stopped=true;tg.abortPolling();};
 process.on('SIGINT',stop);process.on('SIGTERM',stop);
 try {
   if((await tg.call('getWebhookInfo')).url) throw Error('WEBHOOK_EXISTS');
   await tg.call('getMe');
   await tg.call('setMyCommands',{commands:[{command:'menu',description:'Настройки и поиски'},{command:'status',description:'Состояние источников'},{command:'scan',description:'Проверить вакансии'},{command:'help',description:'Все команды'}]});
-  await tg.send(owner,'Бот запущен. Настройки: /menu. Диагностика: /status');
-  console.log('Job Scout запущен. Для остановки Ctrl+C.');
-  const timer=setInterval(async()=>{
-    if(ticking||stopped)return;ticking=true;
-    try{await engine.tick();}catch{console.error('Ошибка цикла; повтор на следующем тике.');}finally{ticking=false;}
+  await tg.send(owner,`Job Scout ${build.version} запущен. Настройки: /menu. Диагностика: /status`);
+  console.log(`Job Scout ${build.version} запущен. Для остановки Ctrl+C.`);
+  const timer=setInterval(()=>{
+    if(stopped)return;
+    const c=store.config();
+    if(!engine.busy&&!c.paused&&Date.now()>=c.nextScan&&engine.hasActiveSearches()) {
+      engine.scan().catch(()=>console.error('Ошибка проверки источников.'));
+    }
+    engine.deliver().catch(()=>console.error('Ошибка доставки вакансий.'));
   },15000);
   while(!stopped) {
     try {
