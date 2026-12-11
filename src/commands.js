@@ -5,6 +5,7 @@ export const help=`Команды (значения без угловых ско
 /menu — меню
 /searches — поиски
 /filters — открыть редактор фильтров
+/add — создать фильтр по шагам
 /add Название | фраза 1, фраза 2
 /set ID поле значение
 /remove ID — удалить поиск
@@ -53,9 +54,15 @@ const choiceFields = {
 const button = (text, callback_data) => ({text,callback_data});
 const keyboard = (...rows) => ({inline_keyboard:rows});
 const backToSearch = id => button('К настройкам поиска', `filter ${id}`);
+const regions = {eu:'EU',bulgaria:'Bulgaria',worldwide:'Worldwide'};
+const workModes = {remote:'Remote',hybrid:'Hybrid',onsite:'On-site'};
+const labels = (values,options) => values.map(value=>options[value]).join(', ');
 
 function filterValue(search, field) {
   if(field==='enabled') return choiceFields.enabled.values[search.enabled?'on':'off'];
+  if(field==='locations'&&search.regions?.length) return labels(search.regions,regions);
+  if(field==='mode'&&search.modes?.length) return labels(search.modes,workModes);
+  if(field==='keywords'&&!search.keywords.length) return 'Без ограничения';
   if(field==='salary') {
     return search.salaryMin ? `${search.salaryMin} ${search.salaryCurrency} / ${search.salaryPeriod} (${search.salaryKind})` : 'Без ограничения';
   }
@@ -73,10 +80,115 @@ export function setField(s,field,value) {
     if(!Object.hasOwn(choiceFields,field)||!Object.hasOwn(choiceFields[field].values,value)) throw Error('Неверное поле или значение. /help');
     s[field]=field==='enabled'?value==='on':value;
   }
+  if(field==='locations') delete s.regions;
+  if(field==='mode') delete s.modes;
   return s;
 }
 export class Commands {
-  constructor(store,tg,owner,engine) {Object.assign(this,{store,tg,owner,engine});this.waiting=false;this.filterInput=null;this.filterMessages=new Map();}
+  constructor(store,tg,owner,engine) {Object.assign(this,{store,tg,owner,engine});this.draft=null;this.filterInput=null;this.filterMessages=new Map();}
+
+  async showDraft(note='', edit=false) {
+    const draft=this.draft;
+    const {step,search}=draft;
+    if(edit) note=draft.note;
+    const action=(title,value)=>button(title,`draft ${value}`);
+    const rows=[];
+    let prompt;
+    if(step==='name') {
+      prompt='Дайте название вашему фильтру.';
+      if(search.name) prompt+=`\nТекущее название: ${search.name}. Отправьте новое или нажмите «Дальше».`;
+      rows.push([action('Отмена','cancel')]);
+      if(search.name) rows[0].push(action('Дальше','next'));
+    } else {
+      if(step==='keywords') {
+        prompt='Ключевые слова\nВведите ключевые слова или фразы через запятую. Вакансия должна содержать хотя бы одно из них.';
+        if(search.keywords.length) prompt+=`\nТекущий список: ${search.keywords.join(', ').slice(0,240)}`;
+      } else {
+        const location=step==='regions';
+        const options=location?regions:workModes;
+        prompt=location?'Локация\nВыберите одну или несколько локаций. Worldwide включает все страны.':'Формат работы\nВыберите один или несколько форматов. Повторное нажатие снимает выбор.';
+        rows.push(Object.entries(options).map(([key,title])=>action(search[step].includes(key)?`✓ ${title}`:title,key)));
+      }
+      rows.push([action('Отмена','cancel'),action('Назад','back'),action('Дальше','next')]);
+      if(step==='keywords') rows.push([action('Пропустить','skip')]);
+    }
+    const text=note?`${note}\n\n${prompt}`:prompt;
+    const markup=keyboard(...rows);
+    if(edit) return this.tg.call('editMessageText',{chat_id:this.owner,message_id:draft.messageId,text,reply_markup:markup});
+    const message=await this.tg.send(this.owner,text,markup);
+    draft.messageId=message.message_id;
+    draft.note=note;
+  }
+
+  async draftText(text) {
+    const {step,search}=this.draft;
+    try {
+      if(step==='name') {
+        setField(search,'name',text.trim());
+        this.draft.step='keywords';
+        return this.showDraft();
+      }
+      if(step==='keywords') {
+        setField(search,'keywords',text.trim());
+        return this.showDraft('Ключевые слова сохранены в черновике. Нажмите «Дальше».');
+      }
+      return this.showDraft('Выберите значения кнопками ниже.');
+    } catch(e) {
+      return this.showDraft(e.message);
+    }
+  }
+
+  async draftAction(action,messageId) {
+    const draft=this.draft;
+    if(!draft||draft.messageId!==messageId) return;
+    if(action==='cancel') {
+      this.draft=null;
+      return this.showFilters('Создание фильтра отменено.\n\n');
+    }
+    const {step,search}=draft;
+    if(action==='back') {
+      draft.step={keywords:'name',regions:'keywords',modes:'regions'}[step]||step;
+      return this.showDraft();
+    }
+    if(step==='name'&&action==='next'&&search.name) {
+      draft.step='keywords';
+      return this.showDraft();
+    }
+    if(step==='keywords'&&(action==='next'||action==='skip')) {
+      if(action==='next'&&!search.keywords.length) return this.showDraft('Введите ключевые слова или нажмите «Пропустить».');
+      if(action==='skip') search.keywords=[];
+      draft.step='regions';
+      return this.showDraft(action==='skip'?'Шаг пропущен.':'');
+    }
+    if(step==='regions'&&action==='next') {
+      const worldwide=!search.regions.length||search.regions.includes('worldwide');
+      if(worldwide) search.regions=['worldwide'];
+      draft.step='modes';
+      return this.showDraft(worldwide?'Поиск будет идти по всем странам мира.':'');
+    }
+    if(step==='modes'&&action==='next') {
+      if(this.store.all('searches').length>=20) return this.showDraft('Лимит: 20 поисков.');
+      const allModes=!search.modes.length||search.modes.length===Object.keys(workModes).length;
+      const saved={...search,modes:allModes?[]:search.modes};
+      const id=this.store.add('searches',saved);
+      this.draft=null;
+      const confirmation=allModes?'Фильтр создан. Выбраны все форматы работы: Remote, Hybrid, On-site.':'Фильтр создан.';
+      return this.showFilter({...saved,id},confirmation+'\n\n');
+    }
+    const options={regions,modes:workModes}[step];
+    if(options&&Object.hasOwn(options,action)) {
+      const selected=search[step];
+      if(selected.includes(action)) search[step]=selected.filter(value=>value!==action);
+      else if(action==='worldwide') search[step]=['worldwide'];
+      else search[step]=[...selected.filter(value=>value!=='worldwide'),action];
+      try {
+        await this.showDraft('',true);
+      } catch(e) {
+        search[step]=selected;
+        throw e;
+      }
+    }
+  }
 
   showFilters(confirmation='') {
     const searches=this.store.all('searches');
@@ -108,7 +220,7 @@ export class Commands {
   }
 
   async editFilter(args) {
-    this.waiting=false;
+    this.draft=null;
     this.filterInput=null;
     const [id,field,value,...extra]=args.split(/\s+/);
     const search=this.store.get('searches',id);
@@ -154,6 +266,7 @@ export class Commands {
     let text=cb?'/'+cb.data:msg.text;
     if(!text) return;
     if(text.length>6500) return this.tg.send(this.owner,'Сообщение слишком длинное. Максимум 6500 символов.');
+    if(this.draft&&!text.startsWith('/')) return this.draftText(text);
     if(this.filterInput&&!text.startsWith('/')) {
       const {id,field,messageId}=this.filterInput;
       if(msg.reply_to_message?.message_id!==messageId) {
@@ -171,29 +284,36 @@ export class Commands {
       this.filterInput=null;
       return this.saveFilter(search);
     }
-    if(this.waiting&&!text.startsWith('/')) {text='/add '+text;this.waiting=false;}
     const m=text.match(/^\/(\w+)(?:@\w+)?(?:\s+([\s\S]*))?$/);
     if(!m) return this.tg.send(this.owner,'Используйте /menu или /help.');
     const cmd=m[1].toLowerCase(), args=(m[2]||'').trim(); let out='';
     try {
       if(['start','menu','filters','searches','add'].includes(cmd)) {
-        this.waiting=false;
+        this.draft=null;
         this.filterInput=null;
       }
       if(['start','menu'].includes(cmd)) return this.tg.send(this.owner,'Job Scout: поиск вакансий. Начните с «Источники». DEV.BG по умолчанию выключен; настройте и включите нужные источники.',menu);
       if(cmd==='filters'||(cb&&cmd==='searches')) return this.showFilters();
       if(cmd==='filter') return await this.editFilter(args);
+      if(cmd==='draft'&&cb) return await this.draftAction(args,msg.message_id);
       if(cmd==='help') out=help;
       else if(cmd==='cancel'){
+        if(this.draft) {
+          this.draft=null;
+          return this.showFilters('Создание фильтра отменено.\n\n');
+        }
         const search=this.filterInput&&this.store.get('searches',this.filterInput.id);
-        this.waiting=false;
         this.filterInput=null;
         if(search) return this.showFilter(search,'Ввод отменён.\n\n');
         out='Ввод отменён.';
       }
-      else if(cmd==='searches') out=this.store.all('searches').map(s=>`${s.id}. ${s.name} [${s.enabled?'on':'off'}]\nКлючи: ${s.keywords.join(', ')}\nИсключить: ${s.exclude.join(', ')||'—'}\nЛокации: ${s.locations.join(', ')||'любые'}; уровни: ${s.levels.join(', ')||'любые'}\nФормат: ${s.mode}; поле: ${s.scope}; неизвестные: ${s.unknown}\nЗарплата: ${s.salaryMin?`${s.salaryMin} ${s.salaryCurrency} ${s.salaryPeriod} ${s.salaryKind}`:'любой размер'}`).join('\n\n')||'Нет поисков. /add Название | ключи';
+      else if(cmd==='searches') out=this.store.all('searches').map(s=>`${s.id}. ${s.name} [${s.enabled?'on':'off'}]\nКлючи: ${s.keywords.join(', ')}\nИсключить: ${s.exclude.join(', ')||'—'}\nЛокации: ${filterValue(s,'locations')}; уровни: ${s.levels.join(', ')||'любые'}\nФормат: ${filterValue(s,'mode')}; поле: ${s.scope}; неизвестные: ${s.unknown}\nЗарплата: ${s.salaryMin?`${s.salaryMin} ${s.salaryCurrency} ${s.salaryPeriod} ${s.salaryKind}`:'любой размер'}`).join('\n\n')||'Нет поисков. /add Название | ключи';
       else if(cmd==='add') {
-        if(!args) {this.waiting=true;out='Отправьте: Название | QA Engineer, Manual QA\nОтмена: /cancel';}
+        if(!args) {
+          if(this.store.all('searches').length>=20) throw Error('Лимит: 20 поисков');
+          this.draft={step:'name',search:{...defaultSearch,name:'',keywords:[],regions:[],modes:[]}};
+          return await this.showDraft();
+        }
         else {const [name,words,...extra]=args.split('|').map(x=>x.trim());if(extra.length||!name||name.length>80||!list(words||'').length)throw Error('Формат: /add QA Sofia | QA Engineer, Manual QA');if(this.store.all('searches').length>=20)throw Error('Лимит: 20 поисков');const id=this.store.add('searches',{...defaultSearch,name,keywords:list(words)});out=`Создан поиск ${id}. Фильтры: /set ${id} locations Sofia, София\nОн действует на впервые обнаруженные вакансии. Старые: /preview ${id}`;}
       } else if(cmd==='set') {
         const match=args.match(/^(\d+)\s+(\w+)\s+([\s\S]+)$/);if(!match)throw Error('Формат: /set ID поле значение');const [,id,field,value]=match,s=this.store.get('searches',id);if(!s)throw Error('Поиск не найден');this.store.put('searches',id,setField(s,field,value.trim()));out='Фильтр сохранён. /searches';

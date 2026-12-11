@@ -186,6 +186,68 @@ test('manual button bypasses the timer and stopping the last filter discards in-
    assert.match(messages.at(-1),/Нет активных фильтров/);
  } finally {db.close();}
 });
+test('filter wizard supports back, multiselect, skip and cancellation',async()=>{
+ const db=setup(),messages=new Map();
+ let latest=0;
+ const tg={
+   send:async(_,text,markup)=>{messages.set(++latest,{text,markup});return {message_id:latest};},
+   call:async(method,data)=>{
+     if(method==='editMessageText') messages.set(data.message_id,{text:data.text,markup:data.reply_markup});
+   }
+ };
+ const commands=new Commands(db,tg,42,{});
+ const from={id:42},chat={id:42,type:'private'};
+ const send=text=>commands.handle({message:{chat,from,text}});
+ const click=(label,messageId=latest)=>{
+   const button=messages.get(messageId).markup.inline_keyboard.flat().find(b=>b.text===label);
+   assert.ok(button,`Missing button: ${label}`);
+   return commands.handle({callback_query:{
+     id:'click',from,message:{chat,message_id:messageId},data:button.callback_data
+   }});
+ };
+ try {
+   await send('/add');
+   assert.equal(messages.get(latest).text,'Дайте название вашему фильтру.');
+   await send('Old name');
+   const oldStep=latest;
+   await click('Назад');
+   await click('Отмена',oldStep);
+   await send('European QA');
+   await send('QA Engineer, Tester');
+   await click('Дальше');
+   await click('EU');
+   await click('Bulgaria');
+   await click('Дальше');
+   await click('Remote');
+   await click('Hybrid');
+   await click('✓ Remote');
+   await click('Дальше');
+   const search=db.get('searches',2);
+   assert.equal(search.name,'European QA');
+   assert.deepEqual(search.regions,['eu','bulgaria']);
+   assert.deepEqual(search.modes,['hybrid']);
+   assert.equal(matches(job(1,{title:'Tester',location:'Berlin',mode:'hybrid'}),search),true);
+   assert.equal(matches(job(2,{location:'Sofia',mode:'remote'}),search),false);
+   assert.equal(matches(job(3,{location:'New York',mode:'hybrid'}),search),false);
+   assert.equal(matches(job(4,{title:'Developer',location:'Sofia',mode:'hybrid'}),search),false);
+   assert.equal(matches(job(5,{location:'София',countries:['BG'],mode:'hybrid'}),search),true);
+
+   await send('/add');
+   await send('Worldwide jobs');
+   await click('Пропустить');
+   assert.match(messages.get(latest).text,/Шаг пропущен/);
+   await click('Дальше');
+   assert.match(messages.get(latest).text,/по всем странам мира/);
+   await click('Дальше');
+   assert.match(messages.get(latest).text,/Remote, Hybrid, On-site/);
+   assert.equal(matches(job(6,{title:'Developer',location:'Tokyo'}),db.get('searches',3)),true);
+
+   await send('/add');
+   await click('Отмена');
+   assert.match(messages.get(latest).text,/Создание фильтра отменено/);
+   assert.equal(db.all('searches').length,3);
+ } finally {db.close();}
+});
 test('vacancy message omits missing fields and displays a known salary',()=>{
  const missing=jobMessage(job(1,{salary:{max:null}}),['QA']);
  assert.doesNotMatch(missing,/Компания:|Локация:|Формат:|Зарплата:/);

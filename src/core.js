@@ -29,14 +29,38 @@ export function phrase(text, term) {
   return t && new RegExp(`(?<![\\p{L}\\p{N}])${t}(?![\\p{L}\\p{N}])`, 'u').test(norm(text));
 }
 export const any = (text, terms) => terms.some(t => phrase(text, t));
+const europeanCodes='AD AL AT BA BE BG BY CH CY CZ DE DK EE ES FI FO FR GB GG GI GR HR HU IE IM IS IT JE LI LT LU LV MC MD ME MK MT NL NO PL PT RO RS RU SE SI SJ SK SM TR UA VA XK'.split(' ');
+const countryNames=['en','bg','ru'].map(language=>new Intl.DisplayNames(language,{type:'region'}));
+const names=new Map(europeanCodes.map(code=>[code,countryNames.map(display=>display.of(code))]));
+const bulgariaCities=['Sofia','София','Sofiya','Plovdiv','Пловдив','Varna','Варна','Burgas','Бургас','Ruse','Русе','Stara Zagora','Стара Загора','Veliko Tarnovo','Велико Търново','Pleven','Плевен','Blagoevgrad','Благоевград'];
+const europeCities=['London','Paris','Berlin','Munich','Madrid','Barcelona','Rome','Milan','Amsterdam','Brussels','Vienna','Athens','Bucharest','Budapest','Warsaw','Krakow','Prague','Lisbon','Porto','Copenhagen','Oslo','Stockholm','Helsinki','Dublin','Zurich','Geneva','Belgrade','Zagreb','Ljubljana','Tallinn','Riga','Vilnius','Bratislava','Luxembourg','Kyiv','Sarajevo','Skopje','Tirana','Podgorica','Reykjavik','Pristina','Moscow'];
+
+function matchesRegion(job, regions) {
+  const countries=(job.countries||[]).map(norm).filter(Boolean);
+  const location=job.location||'';
+  const parts=location.split(/[,;|/]/).map(part=>part.trim());
+  const hasCountry=code=>{
+    const aliases=[code,...names.get(code)];
+    if(countries.length) return aliases.some(alias=>countries.includes(norm(alias)));
+    return parts.includes(code)||any(location,names.get(code));
+  };
+  const inBulgaria=hasCountry('BG')||(!countries.length&&any(location,bulgariaCities));
+  if(regions.includes('bulgaria')&&inBulgaria) return true;
+  return regions.includes('eu')&&(inBulgaria||europeanCodes.some(hasCountry)||
+    (!countries.length&&any(location,['Europe','EU','Европа','UK',...europeCities])));
+}
+
 export function matches(job, s) {
   if (!s.enabled) return false;
   const text = s.scope === 'all' ? `${job.title} ${job.description || ''}` : job.title;
-  if (!any(text, s.keywords) || any(text, s.exclude)) return false;
+  if ((s.keywords.length && !any(text, s.keywords)) || any(text, s.exclude)) return false;
   const unknownOk = s.unknown === 'allow';
+  if (s.regions?.length && !s.regions.includes('worldwide') && !matchesRegion(job,s.regions)) return false;
   if (s.locations.length && !(job.location ? any(job.location, s.locations) : unknownOk)) return false;
   if (s.levels.length && !(job.level ? any(job.level, s.levels) : unknownOk)) return false;
-  if (s.mode !== 'any' && !(job.mode ? job.mode === s.mode : unknownOk)) return false;
+  if (s.modes?.length) {
+    if (!s.modes.includes(job.mode)) return false;
+  } else if (s.mode !== 'any' && !(job.mode ? job.mode === s.mode : unknownOk)) return false;
   if (s.salaryMin) {
     const v = job.salary;
     const comparable = v && v.currency === s.salaryCurrency && v.period === s.salaryPeriod && v.kind === s.salaryKind && Number.isFinite(v.max);

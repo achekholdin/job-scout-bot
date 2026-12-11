@@ -19,9 +19,11 @@ export function parseHtml(html, source) {
   const $=cheerio.load(html), ld=[];
   $('script[type="application/ld+json"]').each((_,e)=>{try{walkLD(JSON.parse($(e).text()),ld);}catch{}});
   let jobs=ld.map(j=>{
-    const loc=[j.jobLocation].flat().filter(Boolean).map(l=>Object.values(l.address||{}).filter(v=>typeof v==='string' && v!=='PostalAddress').join(', ')).join('; ');
+    const addresses=[j.jobLocation].flat().filter(Boolean).map(l=>l.address||{});
+    const loc=addresses.map(address=>Object.values(address).filter(v=>typeof v==='string' && v!=='PostalAddress').join(', ')).join('; ');
+    const countries=addresses.map(({addressCountry:country})=>typeof country==='string'?country:country?.name).filter(Boolean);
     const sal=j.baseSalary, value=sal?.value;
-    return safeJob({title:j.title,url:j.url||source.url,company:j.hiringOrganization?.name,description:plain(j.description),location:loc,mode:j.jobLocationType==='TELECOMMUTE'?'remote':'',salary:sal&&value?{max:Number(value.maxValue??value.value??value.minValue),currency:sal.currency,period:({MONTH:'month',YEAR:'year',HOUR:'hour'})[value.unitText],kind:'unknown'}:null});
+    return safeJob({title:j.title,url:j.url||source.url,company:j.hiringOrganization?.name,description:plain(j.description),location:loc,...(countries.length?{countries}:{}),mode:j.jobLocationType==='TELECOMMUTE'?'remote':'',salary:sal&&value?{max:Number(value.maxValue??value.value??value.minValue),currency:sal.currency,period:({MONTH:'month',YEAR:'year',HOUR:'hour'})[value.unitText],kind:'unknown'}:null});
   }).filter(Boolean);
   if(!jobs.length) {
     const selector=source.type==='devbg'?'a[href*="/company/jobads/"]':source.selector;
