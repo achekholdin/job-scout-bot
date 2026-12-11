@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { defaults, defaultSearch, matches, idFor } from './core.js';
+import { defaults, defaultSearch, matches, evaluate, idFor } from './core.js';
 export class Store {
   constructor(path, timezone = 'Europe/Sofia') {
     this.db = new DatabaseSync(path);
@@ -17,6 +17,12 @@ export class Store {
       CREATE INDEX IF NOT EXISTS publications_source ON publications(source_id,active);
       CREATE INDEX IF NOT EXISTS jobs_recent ON jobs(first_seen DESC,id);
       CREATE TABLE IF NOT EXISTS job_actions(job_id TEXT PRIMARY KEY, state TEXT NOT NULL, updated INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS job_marks(job_id TEXT NOT NULL, state TEXT NOT NULL, updated INTEGER NOT NULL,reason TEXT,
+        PRIMARY KEY(job_id,state));
+      CREATE INDEX IF NOT EXISTS marks_by_state ON job_marks(state,updated DESC);
+      CREATE TABLE IF NOT EXISTS scan_history(source_id INTEGER NOT NULL,checked INTEGER NOT NULL,
+        received INTEGER,added INTEGER,queued INTEGER,missing_mode INTEGER,error TEXT);
+      CREATE INDEX IF NOT EXISTS scans_by_source ON scan_history(source_id,checked);
       CREATE TABLE IF NOT EXISTS job_links(link_id TEXT PRIMARY KEY,job_id TEXT NOT NULL);
       CREATE VIRTUAL TABLE IF NOT EXISTS job_text USING fts5(job_id UNINDEXED,title,company,description);
     `);
@@ -28,6 +34,12 @@ export class Store {
         INSERT OR IGNORE INTO publications SELECT jobs.id,sources.id,jobs.data,jobs.first_seen,1
           FROM jobs JOIN sources ON sources.id=json_extract(jobs.data,'$.sourceId');
         INSERT INTO settings VALUES ('catalog_schema','1');
+        COMMIT;`);
+    }
+    if (!this.db.prepare("SELECT 1 FROM settings WHERE key='independent_job_marks'").get()) {
+      this.db.exec(`BEGIN IMMEDIATE;
+        INSERT OR IGNORE INTO job_marks(job_id,state,updated) SELECT job_id,state,updated FROM job_actions;
+        INSERT INTO settings VALUES('independent_job_marks','1');
         COMMIT;`);
     }
     if (!this.db.prepare('SELECT 1 FROM settings WHERE key=?').get('config')) {
@@ -89,7 +101,20 @@ export class Store {
         const id=findLink.get(job.id)?.job_id || (apply&&findLink.get(apply)?.job_id) || job.id;
         addLink.run(job.id,id);
         if(apply) addLink.run(apply,id);
-        if(!seen.has(id)) upsertPublication.run(id,source.id,JSON.stringify({...job,id,sourceId:source.id}),seenAt);
+        if(!seen.has(id)) {
+          const publication={...job,id,sourceId:source.id};
+          if(source.type==='devbg'&&!job.detailFetched) {
+            const row=this.db.prepare('SELECT data FROM publications WHERE job_id=? AND source_id=? AND active=1').get(id,source.id);
+            const previous=row&&JSON.parse(row.data);
+            if(previous?.detailFetched>seenAt-7*86400000) {
+              for(const field of ['mode','location','description','company','salary','remoteCountries']) {
+                if(!publication[field]&&previous[field]) publication[field]=previous[field];
+              }
+              publication.detailFetched=previous.detailFetched;
+            }
+          }
+          upsertPublication.run(id,source.id,JSON.stringify(publication),seenAt);
+        }
         seen.add(id);
       }
       for (const {job_id:id} of previous) {
@@ -129,12 +154,28 @@ export class Store {
         }
       }
       if(removing) this.db.prepare('DELETE FROM sources WHERE id=?').run(source.id);
-      else this.put('sources',source.id,{...source,initialized:true,lastAdded:added,lastQueued:queued});
+      else {
+        this.put('sources',source.id,{...source,initialized:true,lastAdded:added,lastQueued:queued});
+        this.recordScan(source.id,jobs.length,added,queued,jobs.filter(j=>!j.mode||j.mode==='unknown').length,'');
+      }
       this.db.exec('COMMIT');
       return {added,queued};
     } catch(e) { this.db.exec('ROLLBACK'); throw e; }
   }
-  pending() { return this.db.prepare("SELECT j.data,n.searches,a.state FROM notices n JOIN jobs j ON n.job_id=j.id LEFT JOIN job_actions a ON a.job_id=j.id WHERE n.state='pending' ORDER BY n.created LIMIT 10").all().map(r=>({...JSON.parse(r.data),searches:JSON.parse(r.searches),action:r.state})); }
+  recordScan(id,received,added,queued,missing,error) {
+    const now=Date.now();
+    this.db.prepare('INSERT INTO scan_history VALUES(?,?,?,?,?,?,?)').run(id,now,received,added,queued,missing,error);
+    this.db.prepare('DELETE FROM scan_history WHERE source_id=? AND checked<?').run(id,now-30*86400000);
+  }
+  week(id) {
+    return this.db.prepare(`SELECT count(*) scans,count(nullif(error,'')) errors,
+      coalesce(sum(added),0) added,coalesce(sum(queued),0) queued,
+      coalesce(sum(missing_mode),0) missing,coalesce(sum(received),0) received
+      FROM scan_history WHERE source_id=? AND checked>=?`).get(id,Date.now()-7*86400000);
+  }
+  pending() { return this.db.prepare(`SELECT j.data,n.searches,
+    (SELECT state FROM job_marks WHERE job_id=j.id AND state IN ('applied','hidden') LIMIT 1) state
+    FROM notices n JOIN jobs j ON n.job_id=j.id WHERE n.state='pending' ORDER BY n.created LIMIT 10`).all().map(r=>({...JSON.parse(r.data),searches:JSON.parse(r.searches),action:r.state})); }
   delivered(id) { this.db.prepare("UPDATE notices SET state='sent' WHERE job_id=?").run(id); }
   deliveredDigest(ids,day) {
     this.db.exec('BEGIN IMMEDIATE');
@@ -149,36 +190,53 @@ export class Store {
   }
   suppress(id) { this.db.prepare("UPDATE notices SET state='suppressed' WHERE job_id=?").run(id); }
   stats() { return {jobs:this.db.prepare('SELECT count(*) n FROM jobs').get().n, pending:this.db.prepare("SELECT count(*) n FROM notices WHERE state='pending'").get().n}; }
-  catalog(search, page=1, size=5, query='') {
+  catalog(search, page=1, size=5, query='',kind='match') {
     const jobs=[];
     let remaining=(page-1)*size;
     const terms=query.match(/[\p{L}\p{N}]+/gu)?.slice(0,12) || [];
-    const select='SELECT j.data,a.state FROM jobs j LEFT JOIN job_actions a ON a.job_id=j.id';
+    const select="SELECT j.data FROM jobs j";
+    const visible="NOT EXISTS(SELECT 1 FROM job_marks WHERE job_id=j.id AND state='hidden')";
     const rows=terms.length
       ? this.db.prepare(`${select} JOIN job_text ON job_text.job_id=j.id
-        WHERE job_text MATCH ? ORDER BY bm25(job_text,0,5,2,1),j.first_seen DESC,j.id`).iterate(terms.map(term=>`"${term}"`).join(' AND '))
-      : this.db.prepare(`${select} ORDER BY j.first_seen DESC,j.id`).iterate();
+        WHERE job_text MATCH ? AND ${visible} ORDER BY bm25(job_text,0,5,2,1),j.first_seen DESC,j.id`).iterate(terms.map(term=>`"${term}"`).join(' AND '))
+      : this.db.prepare(`${select} WHERE ${visible} ORDER BY j.first_seen DESC,j.id`).iterate();
     for (const row of rows) {
       const job=JSON.parse(row.data);
-      if (job.active===false || row.state==='hidden' || !matches(job,{...search,enabled:true})) continue;
+      if (job.active===false) continue;
+      const evaluation=evaluate(job,{...search,enabled:true});
+      if(evaluation.kind!==kind) continue;
+      if(search.skills?.length) {
+        jobs.push({...job,evaluation});
+        continue;
+      }
       if (remaining>0) {remaining--;continue;}
       if (jobs.length===size) return {jobs,hasMore:true};
-      jobs.push({...job,action:row.state});
+      jobs.push({...job,evaluation});
+    }
+    if(search.skills?.length) {
+      jobs.sort((a,b)=>b.evaluation.skills.length-a.evaluation.skills.length);
+      return {jobs:jobs.slice(remaining,remaining+size),hasMore:jobs.length>remaining+size};
     }
     return {jobs,hasMore:false};
   }
   setJobAction(id,state) {
     if (!this.db.prepare('SELECT 1 FROM jobs WHERE id=?').get(id)) return false;
-    this.db.prepare('INSERT OR REPLACE INTO job_actions VALUES(?,?,?)').run(id,state,Date.now());
+    if(state==='unhide') this.db.prepare("DELETE FROM job_marks WHERE job_id=? AND state='hidden'").run(id);
+    else if(['saved','applied','hidden'].includes(state)) this.db.prepare('INSERT OR IGNORE INTO job_marks(job_id,state,updated) VALUES(?,?,?)').run(id,state,Date.now());
+    else return false;
     return true;
+  }
+  hideReason(id,reason) {
+    if(!['role','country','mode'].includes(reason)) return false;
+    return this.db.prepare("UPDATE job_marks SET reason=? WHERE job_id=? AND state='hidden'").run(reason,id).changes>0;
   }
   getJob(id) {
     const job=this.db.prepare('SELECT data FROM jobs WHERE id=?').get(id);
     return job&&JSON.parse(job.data);
   }
-  trackedJobs(state) {
-    return this.db.prepare(`SELECT j.data FROM job_actions a JOIN jobs j ON j.id=a.job_id
-      WHERE a.state=? ORDER BY a.updated DESC LIMIT 10`).all(state).map(row=>JSON.parse(row.data));
+  trackedJobs(state,page=1,size=10) {
+    return this.db.prepare(`SELECT j.data FROM job_marks a JOIN jobs j ON j.id=a.job_id
+      WHERE a.state=? ORDER BY a.updated DESC,j.id LIMIT ? OFFSET ?`).all(state,size,(page-1)*size).map(row=>JSON.parse(row.data));
   }
   close() {this.db.close();}
 }

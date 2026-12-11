@@ -29,7 +29,7 @@ process.on('SIGINT',stop);process.on('SIGTERM',stop);
 try {
   if((await tg.call('getWebhookInfo')).url) throw Error('WEBHOOK_EXISTS');
   await tg.call('getMe');
-  await tg.call('setMyCommands',{commands:[{command:'menu',description:'Настройки и поиски'},{command:'status',description:'Состояние источников'},{command:'scan',description:'Проверить вакансии'},{command:'help',description:'Все команды'}]});
+  await tg.call('setMyCommands',{commands:[{command:'menu',description:'Настройки и поиски'},{command:'find',description:'Найти вакансии'},{command:'saved',description:'Сохранённые'},{command:'applied',description:'Мои отклики'},{command:'status',description:'Состояние источников'},{command:'scan',description:'Проверить вакансии'},{command:'help',description:'Все команды'}]});
   await tg.send(owner,`Job Scout ${build.version} запущен. Настройки: /menu. Диагностика: /status`);
   console.log(`Job Scout ${build.version} запущен. Для остановки Ctrl+C.`);
   const timer=setInterval(()=>{

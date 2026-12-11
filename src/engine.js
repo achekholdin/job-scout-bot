@@ -1,10 +1,8 @@
 import { collect } from './sources.js';
-import { matches,quietNow,sleep } from './core.js';
+import { matches,evaluate,quietNow,sleep } from './core.js';
 import { assess } from './ai.js';
 import { jobMessage,jobActions } from './telegram.js';
-const sourceHost = source => source.type==='html' ? new URL(source.url).hostname :
-  ({devbg:'dev.bg',greenhouse:'boards-api.greenhouse.io',lever:source.region==='eu'?'api.eu.lever.co':'api.lever.co',
-    ashby:'api.ashbyhq.com',adzuna:'api.adzuna.com',email:'imap'})[source.type] || source.type;
+import { sourceHost } from './boards.js';
 
 export class Engine {
   constructor(store,tg,owner,collector=collect) {Object.assign(this,{store,tg,owner,collector});this.busy=false;this.sending=false;}
@@ -39,6 +37,7 @@ export class Engine {
           const current=this.store.get('sources',s.id);if(!current?.enabled) return;
           errors++;
           const failures=(current.failures||0)+1;
+          this.store.recordScan(s.id,null,null,null,null,safeError(e));
           this.store.put('sources',s.id,{...current,failures,error:safeError(e),nextTry:Date.now()+Math.min(1440,30*2**Math.min(failures-1,6))*60000});
         }
       };
@@ -107,7 +106,10 @@ export class Engine {
         const currentHits=this.eligible(current);
         if(!currentHits.length){this.store.suppress(j.id);continue;}
         try {
-          await this.tg.send(this.owner,jobMessage(current,currentHits,c.ai&&c.profile===profile&&j.description===current.description?ai:''),jobActions(current));
+          const first=this.store.all('searches').find(search=>matches(current,search));
+          const reasons=first?evaluate(current,first).reasons.join(' · '):'';
+          const assessment=c.ai&&c.profile===profile&&j.description===current.description?ai:'';
+          await this.tg.send(this.owner,jobMessage(current,currentHits,[reasons,assessment].filter(Boolean).join('\n')),jobActions(current));
           this.store.delivered(j.id);
         }catch(e) {
           this.store.patch({nextDelivery:Date.now()+Math.max(60,e.retryAfter||0)*1000});

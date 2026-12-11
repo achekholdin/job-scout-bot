@@ -2,7 +2,7 @@ import * as cheerio from 'cheerio';
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import { getHtml, getText } from './net.js';
-import { normalizeJob } from './core.js';
+import { normalizeJob, sleep, qaTitles, any } from './core.js';
 export const plain = s => cheerio.load(String(s||'')).text().replace(/\s+/g,' ').trim();
 const dedupe = jobs => [...new Map(jobs.map(j=>[j.id,j])).values()];
 function safeJob(j) { try {return normalizeJob(j);} catch {return null;} }
@@ -58,7 +58,9 @@ export function parseHtml(html, source) {
       const card=a.closest('.job-list-item,.job-listing,.job-item,article');
       if(source.type==='devbg' && card.length) title=card.find('.job-title,h2,h3,h4').first().text()||title;
       let url; try{url=new URL(a.attr('href'),source.url).href;}catch{return;}
-      const j=safeJob({title,url,description:'',location:'',company:'',countries:source.type==='devbg'?['BG']:[]}); if(j) jobs.push(j);
+      const meta=source.type==='devbg'?card.find('.badge,.location,.job-location,.tags-wrap,.job-tags').text():'';
+      const mode=/\bhybrid\b|хибрид/i.test(meta)?'hybrid':/fully remote|изцяло дистанцион/i.test(meta)?'remote':'';
+      const j=safeJob({title,url,description:'',location:'',mode,company:'',countries:source.type==='devbg'?['BG']:[]}); if(j) jobs.push(j);
     });
   }
   return dedupe(jobs).map(j=>({...j,source:source.name,sourceId:source.id}));
@@ -108,9 +110,32 @@ async function email(source) {
     } finally{lock.release();}
   } finally {await c.logout().catch(()=>c.close());}
 }
-export async function collect(source, load=getText) {
+const detailsCache=new Map();
+async function enrichDevBg(jobs,loadHtml) {
+  let requests=0;
+  for(const [url,entry] of detailsCache) if(entry.expires<Date.now()) detailsCache.delete(url);
+  for(const [index,job] of jobs.entries()) {
+    const url=new URL(job.url);
+    if(job.mode||url.origin!=='https://dev.bg'||!url.pathname.startsWith('/company/jobads/')||!any(job.title,[...qaTitles,'Tester','Test Engineer'])) continue;
+    if(!detailsCache.has(job.url)&&requests<3) {
+      if(requests++) await sleep(500);
+      let detail=null, ttl=86400000;
+      try {
+        const html=await loadHtml(job.url);
+        detail=parseHtml(html,{type:'devbg',url:job.url}).find(item=>item.id===job.id);
+      } catch {ttl=3600000;}
+      detailsCache.set(job.url,{detail,fetched:Date.now(),expires:Date.now()+ttl});
+    }
+    const entry=detailsCache.get(job.url),detail=entry?.detail;
+    if(detail&&(detail.description||detail.mode||detail.company||detail.location)) jobs[index]={...job,detailFetched:entry.fetched,description:detail.description||job.description,mode:detail.mode||job.mode,
+      location:detail.location||job.location,company:detail.company||job.company,countries:detail.countries?.length?detail.countries:job.countries,
+      remoteCountries:detail.remoteCountries||job.remoteCountries,salary:detail.salary||job.salary};
+  }
+}
+
+export async function collect(source, load=getText, loadHtml=getHtml) {
   if(source.type==='email') return email(source);
-  let jobs=[], complete=false;
+  let jobs=[], complete=false, cursor;
   if(source.type==='ashby') {
     const url=`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(source.board)}?includeCompensation=true`;
     jobs=parseAshby(JSON.parse(await load(url)),source);
@@ -120,15 +145,49 @@ export async function collect(source, load=getText) {
     if(!ADZUNA_APP_ID||!ADZUNA_APP_KEY) throw Error('ADZUNA_APP_ID и ADZUNA_APP_KEY нужны в .env');
     const url=new URL(`https://api.adzuna.com/v1/api/jobs/${encodeURIComponent(source.market)}/search/1`);
     url.search=new URLSearchParams({app_id:ADZUNA_APP_ID,app_key:ADZUNA_APP_KEY,what:source.query,results_per_page:'50',sort_by:'date'});
-    const data=JSON.parse(await load(url.href));
-    if(!Array.isArray(data?.results)) throw Error('Неожиданный формат Adzuna');
-    jobs=data.results.map(post=>safeJob({
+    const pageLimit=Math.max(1,Math.min(5,Number(source.pages)||1));
+    const posts=[];
+    for(let page=1;page<=pageLimit;page++) {
+      url.pathname=`/v1/api/jobs/${encodeURIComponent(source.market)}/search/${page}`;
+      const data=JSON.parse(await load(url.href));
+      if(!Array.isArray(data?.results)) throw Error('Неожиданный формат Adzuna');
+      posts.push(...data.results);
+      if(data.results.length<50) break;
+      const lastDate=Date.parse(data.results.at(-1)?.created);
+      if(source.cursor?.latestAt&&lastDate<Date.parse(source.cursor.latestAt)&&posts.some(post=>post.id&&String(post.id)===source.cursor.latest)) break;
+    }
+    if(posts[0]?.id) cursor={latest:String(posts[0].id),latestAt:posts[0].created};
+    jobs=posts.map(post=>safeJob({
       title:post.title,url:post.redirect_url?.replace(/^http:/i,'https:'),applyUrl:post.redirect_url?.replace(/^http:/i,'https:'),company:post.company?.display_name,
       location:post.location?.display_name,countries:[source.market.toUpperCase()],
       description:plain(post.description),publishedAt:post.created,employmentType:post.contract_type,
       salary:Number.isFinite(post.salary_max)&&String(post.salary_is_predicted)==='0'
         ? {min:post.salary_min,max:post.salary_max,kind:'unknown'} : null
     })).filter(Boolean);
+  } else if(source.type==='smartrecruiters') {
+    const company=encodeURIComponent(source.board);
+    const ids=new Set();
+    let total;
+    for(let offset=0;offset<10000;) {
+      const data=JSON.parse(await load(`https://api.smartrecruiters.com/v1/companies/${company}/postings?limit=100&offset=${offset}`));
+      if(!Array.isArray(data.content)||!Number.isSafeInteger(data.totalFound)||data.totalFound<0) throw Error('Неожиданный формат SmartRecruiters');
+      if(total!==undefined&&total!==data.totalFound) throw Error('Неожиданный формат: список SmartRecruiters изменился во время обхода');
+      total=data.totalFound;
+      for(const post of data.content) {
+        if(!post.id||!post.name) throw Error('Неожиданный формат объявления SmartRecruiters');
+        if(ids.has(post.id)) throw Error('Неожиданный формат: повтор страницы SmartRecruiters');
+        ids.add(post.id);
+        const loc=post.location||{};
+        jobs.push(normalizeJob({url:`https://jobs.smartrecruiters.com/${company}/${encodeURIComponent(post.id)}`,
+          title:post.name,company:post.company?.name||source.board,location:loc.fullLocation||[loc.city,loc.country].filter(Boolean).join(', '),
+          countries:loc.country?[loc.country]:[],mode:loc.remote===true?'remote':'',publishedAt:post.releasedDate}));
+      }
+      offset+=data.content.length;
+      if(offset===total){complete=true;break;}
+      if(offset>total) break;
+      if(!data.content.length) break;
+    }
+    if(!complete) throw Error('Неожиданный формат пагинации SmartRecruiters');
   } else if(source.type==='greenhouse') {
     const data=JSON.parse(await load(`https://boards-api.greenhouse.io/v1/boards/${source.board}/jobs?content=true`));
     if(!Array.isArray(data.jobs)) throw Error('Неожиданный формат Greenhouse');
@@ -148,8 +207,9 @@ export async function collect(source, load=getText) {
     complete=jobs.length===received;
   } else if(['devbg','html'].includes(source.type)) {
     const url=source.type==='devbg'?'https://dev.bg/company/jobs/quality-assurance/':source.url;
-    jobs=parseHtml(await getHtml(url),{...source,url});
+    jobs=parseHtml(await loadHtml(url),{...source,url});
     if(!jobs.length) throw Error('0 распознанных вакансий: проверьте страницу и CSS-селектор');
+    if(source.type==='devbg') await enrichDevBg(jobs,loadHtml);
   } else throw Error('Неизвестный тип источника');
-  return {jobs:dedupe(jobs).map(j=>({...j,source:source.name,sourceId:source.id})),complete};
+  return {jobs:dedupe(jobs).map(j=>({...j,source:source.name,sourceId:source.id})),complete,...(cursor?{cursor}:{})};
 }

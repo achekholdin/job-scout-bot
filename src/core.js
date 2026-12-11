@@ -78,34 +78,60 @@ export function mobilitySupport(description) {
   return {relocation,visa};
 }
 
-export function matches(job, s) {
-  if (!s.enabled) return false;
+export const qaTitles=['QA','Quality Assurance','Software Tester','Test Automation Engineer','SDET'];
+
+export function evaluate(job, s) {
+  const reasons=[], missing=[];
+  const rejected={kind:'excluded',reasons:[],skills:[]};
+  if (!s.enabled) return rejected;
   const text = s.scope === 'all' ? `${job.title} ${job.description || ''}` : job.title;
-  if ((s.keywords.length && !any(text, s.keywords)) || any(text, s.exclude)) return false;
+  const keyword=s.keywords.find(term=>phrase(job.title,term))||s.keywords.find(term=>phrase(text,term));
+  if(any(text,s.exclude)) return rejected;
+  if(s.role==='qa') {
+    const role=qaTitles.find(term=>phrase(job.title,term));
+    if(!role) return rejected;
+    reasons.push(`${role} в названии`);
+  }
+  if(s.keywords.length&&!keyword) return rejected;
+  if(keyword) reasons.push(`${keyword} в ${phrase(job.title,keyword)?'названии':'описании'}`);
   const unknownOk = s.unknown === 'allow';
   if (s.remoteFrom) {
     const eligible=remoteEligibility(job,s.remoteFrom);
-    if (eligible===false || (eligible===null&&!unknownOk)) return false;
+    if (eligible===false || (eligible===null&&!unknownOk)) return rejected;
+    reasons.push(eligible?`удалённо из ${s.remoteFrom}`:`доступность из ${s.remoteFrom} неизвестна`);
   }
   if (s.mobility && s.mobility !== 'any') {
     const support=mobilitySupport(job.description)[s.mobility];
-    if (support===false || (support===null&&!unknownOk)) return false;
+    if (support===false || (support===null&&!unknownOk)) return rejected;
   }
-  if (s.regions?.length && !s.regions.includes('worldwide') && !matchesRegion(job,s.regions)) return false;
-  if (s.locations.length && !(job.location ? any(job.location, s.locations) : unknownOk)) return false;
-  if (s.levels.length && !(job.level ? any(job.level, s.levels) : unknownOk)) return false;
-  if (s.modes?.length) {
-    if (!s.modes.includes(job.mode)) return false;
-  } else if (s.mode !== 'any' && !(job.mode ? job.mode === s.mode : unknownOk)) return false;
+  if (s.regions?.length && !s.regions.includes('worldwide') && !matchesRegion(job,s.regions)) {
+    const location=norm(job.location);
+    if(job.countries?.length||(location&&!['remote','fully remote','worldwide','remote - global','global'].includes(location))) return rejected;
+    missing.push('регион не указан');
+  }
+  if (s.locations.length && !(job.location ? any(job.location, s.locations) : unknownOk)) return rejected;
+  if (s.levels.length && !(job.level ? any(job.level, s.levels) : unknownOk)) return rejected;
+  const modes=s.modes?.length?s.modes:s.mode&&s.mode!=='any'?[s.mode]:[];
+  if(modes.length) {
+    if(!job.mode||job.mode==='unknown') missing.push('формат работы не указан');
+    else if(!modes.includes(job.mode)) return rejected;
+    else reasons.push(job.mode);
+  }
   if (s.salaryMin) {
     const v = job.salary;
     const annual={year:1,month:12};
     const ratio=v?.period===s.salaryPeriod ? 1 :
       s.salaryEquivalent ? annual[v?.period]/annual[s.salaryPeriod] : NaN;
     const comparable = v && v.currency === s.salaryCurrency && v.kind === s.salaryKind && Number.isFinite(v.max) && Number.isFinite(ratio);
-    if (comparable ? v.max*ratio < s.salaryMin : !unknownOk) return false;
+    if (comparable ? v.max*ratio < s.salaryMin : !unknownOk) return rejected;
   }
-  return true;
+  if(missing.length&&!unknownOk) return rejected;
+  const skills=(s.skills||[]).filter(term=>phrase(`${job.title} ${job.description||''}`,term));
+  return {kind:missing.length?'incomplete':'match',reasons:[...new Set([...reasons,...missing,...skills])],skills};
+}
+
+export function matches(job,search) {
+  return evaluate(job,search).kind==='match';
 }
 export function quietNow(config, now = new Date()) {
   if (config.quiet === 'off') return false;

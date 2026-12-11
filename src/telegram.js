@@ -14,7 +14,15 @@ export class Telegram {
   abortPolling() {this.pollController?.abort();}
   send(chat,text,markup) {return this.call('sendMessage',{chat_id:chat,text:text.slice(0,4000),link_preview_options:{is_disabled:true},...(markup?{reply_markup:markup}:{})});}
 }
-export const menu={inline_keyboard:[[{text:'Мои поиски',callback_data:'searches'},{text:'Источники',callback_data:'sources'}],[{text:'Фильтры',callback_data:'filters'},{text:'Статус',callback_data:'status'}],[{text:'Принудительный запуск',callback_data:'scan'},{text:'Пауза / запуск',callback_data:'toggle'}],[{text:'Добавить поиск',callback_data:'add'},{text:'Помощь',callback_data:'help'}]]};
+export const menu={inline_keyboard:[
+  [{text:'Найти вакансии',callback_data:'find'}],
+  [{text:'Сохранённые',callback_data:'saved'},{text:'Мои отклики',callback_data:'applied'}],
+  [{text:'Фильтры',callback_data:'filters'},{text:'Добавить поиск',callback_data:'add'}],
+  [{text:'Источники',callback_data:'sources'},{text:'Статус',callback_data:'status'}],
+  [{text:'Добавить компанию',callback_data:'addcompany'},{text:'Статистика за неделю',callback_data:'coverage'}],
+  [{text:'Проверить сейчас',callback_data:'scan'},{text:'Пауза / запуск',callback_data:'toggle'}],
+  [{text:'Помощь',callback_data:'help'}]
+]};
 export const jobActions = j => ({inline_keyboard:[[
   {text:'Сохранить',callback_data:`job saved ${j.id}`},
   {text:'Откликнулся',callback_data:`job applied ${j.id}`},

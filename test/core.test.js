@@ -285,7 +285,7 @@ test('Telegram registers Ashby boards and finds vacancies already in the catalog
    await send('/add browser tests | QA Engineer');
    await send('/find 2 1 playwright');
    assert.match(messages.at(-1).text,/Senior QA Engineer/);
-   assert.equal(messages.at(-1).markup.inline_keyboard[0][0].callback_data,`job show ${vacancy.id}`);
+   assert.equal(messages.at(-1).markup.inline_keyboard[0][0].callback_data,`job show ${vacancy.id} 2`);
    await send('/version');
    assert.match(messages.at(-1).text,/^Job Scout \d+\.\d+\.\d+$/);
  } finally {db.close();}
