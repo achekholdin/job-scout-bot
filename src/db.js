@@ -74,6 +74,31 @@ export class Store {
       throw error;
     }
   }
+  installCompanySources(companies) {
+    const key='idagent_companies_v1';
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (!this.db.prepare('SELECT 1 FROM settings WHERE key=?').get(key)) {
+        const existing=this.all('sources');
+        let id=this.db.prepare(`SELECT max(
+          coalesce((SELECT max(id) FROM sources),0),
+          coalesce((SELECT max(source_id) FROM publications),0),
+          coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE key='source_sequence'),0)) AS id`).get().id;
+        const insert=this.db.prepare('INSERT INTO sources VALUES(?,?)');
+        for (const {name,source,boardScope} of companies) {
+          if (!source || existing.some(s=>s.type===source.type && (source.board ?
+            s.board?.toLowerCase()===source.board.toLowerCase() && (s.region||'global')===(source.region||'global') : s.url===source.url))) continue;
+          insert.run(++id,JSON.stringify({...source,name,boardScope,catalog:'idagent',enabled:true}));
+        }
+        this.db.prepare("INSERT OR REPLACE INTO settings VALUES ('source_sequence',?)").run(String(id));
+        this.db.prepare('INSERT INTO settings VALUES (?,?)').run(key,'1');
+      }
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
   put(t,id,v) { this.db.prepare(`UPDATE ${this.table(t)} SET data=? WHERE id=?`).run(JSON.stringify(v),Number(id)); }
   remove(t,id) {
     if (t==='sources') {

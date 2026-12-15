@@ -1,5 +1,5 @@
 import { defaultSearch, list, evaluate, matches } from './core.js';
-import { boards, boardFromUrl, validBoard } from './boards.js';
+import { boards, boardFromUrl, validBoard, careerSite } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
 import { menu, jobActions, jobMessage } from './telegram.js';
@@ -407,7 +407,10 @@ export class Commands {
         out='Поиск удалён.';
         if(cb) return this.showFilters(out+'\n\n');
       }
-      else if(cmd==='sources') out=sourcePage(this.store,args,cmd,s=>`${s.id}. ${s.name} (${s.type}) — ${s.enabled?'on':'off'}${s.url?'\n'+s.url.slice(0,200):''}`)+'\n\nДобавить: /source email, /source greenhouse board_token, /source lever company_slug, /source ashby company_slug, /source adzuna gb QA Engineer\nDEV.BG: /source enable 1\nHTML: /help';
+      else if(cmd==='sources') out=sourcePage(this.store,args,cmd,s=>{
+        const url=careerSite(s);
+        return `${s.id}. ${s.name} (${s.type}) — ${s.enabled?'on':'off'}${s.boardScope?' · '+s.boardScope:''}${url?'\n'+url.slice(0,200):''}`;
+      })+'\n\nДобавить: /source email, /source greenhouse board_token, /source lever company_slug, /source ashby company_slug, /source adzuna gb QA Engineer\nDEV.BG: /source enable 1\nHTML: /help';
       else if(cmd==='source') {
         let [type,arg,region,...rest]=args.split(/\s+/);
         const byUrl=/^https:\/\//i.test(args);
@@ -436,7 +439,7 @@ export class Commands {
           }
           else if(type==='html') {const [name,url,selector,...extra]=args.slice(4).split('|').map(x=>x.trim());if(extra.length||!name||!url||!selector||selector.length>200)throw Error('Формат: /source html Название | https://host/path | a.job-link');checkUrl(url);Object.assign(s,{name,url,selector});}
           else throw Error('Типы: devbg, email, greenhouse, lever, ashby, smartrecruiters, adzuna, html');
-          if(this.store.all('sources').length>=100)throw Error('Лимит: 100 источников');
+          if(this.store.all('sources').filter(source=>!source.catalog).length>=100)throw Error('Лимит: 100 пользовательских источников');
           if(this.store.all('sources').some(x=>x.type===s.type&&x.board===s.board&&x.region===s.region&&x.url===s.url&&x.market===s.market&&x.query===s.query))throw Error('Такой источник уже добавлен');
           const result=byUrl?await this.engine.collector(s):null;
           const id=this.store.add('sources',s);

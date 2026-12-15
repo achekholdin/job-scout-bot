@@ -2,6 +2,7 @@ import { mkdirSync,openSync,writeFileSync,readFileSync,unlinkSync,closeSync } fr
 import { resolve,join } from 'node:path';
 import { hostname } from 'node:os';
 import { Store } from './db.js';
+import companies from './idagent-companies.json' with {type:'json'};
 import { Telegram } from './telegram.js';
 import { Engine } from './engine.js';
 import { Commands } from './commands.js';
@@ -22,6 +23,7 @@ try {
 }catch {console.error('В data уже есть bot.lock. Остановите другую копию бота. Если она точно не работает, удалите устаревший bot.lock.');process.exit(1);}
 process.on('exit',()=>{try{unlinkSync(lock);}catch{}});
 const store=new Store(join(dir,'jobs.sqlite'),process.env.TIMEZONE||'Europe/Sofia');
+store.installCompanySources(companies);
 const tg=new Telegram(token), engine=new Engine(store,tg,owner), commands=new Commands(store,tg,owner,engine);
 let stopped=false;
 const stop=()=>{stopped=true;tg.abortPolling();};

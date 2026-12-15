@@ -4,19 +4,25 @@ import { isIP } from 'node:net';
 import { boards } from './boards.js';
 export const agent = 'PersonalJobScout/1.0';
 const allowed = new Set(['dev.bg','api.adzuna.com',...Object.values(boards).flatMap(board=>[board.host,board.euHost].filter(Boolean)),...(process.env.SOURCE_HOSTS||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean)]);
-export function checkUrl(raw) {
+export function checkUrl(raw, hosts=allowed) {
   const u = new URL(raw);
-  if(u.protocol!=='https:' || (u.port && u.port!=='443') || u.username || u.password || isIP(u.hostname) || !allowed.has(u.hostname)) throw Error('Хост не разрешён. Добавьте точное имя в SOURCE_HOSTS и перезапустите.');
+  if(u.protocol!=='https:' || (u.port && u.port!=='443') || u.username || u.password || isIP(u.hostname) || !hosts.has(u.hostname)) throw Error('Хост не разрешён. Добавьте точное имя в SOURCE_HOSTS и перезапустите.');
   if(/(^|\.)(linkedin\.com|jobs\.bg)$/.test(u.hostname)) throw Error('Для LinkedIn и Jobs.bg используйте email alerts.');
   return u;
 }
-export async function getText(raw, maxBytes=5000000) {
-  let u=checkUrl(raw);
+export async function getText(raw, maxBytes=5000000, hosts=allowed, jsonBody, onRedirect) {
+  let u=checkUrl(raw,hosts);
   for(let n=0;n<5;n++) {
     const addresses=await lookup(u.hostname,{all:true});
     if(!addresses.length || addresses.some(({address:a})=>!isIP(a) || (isIP(a)===4 ? /^(0|10|127|169\.254|172\.(1[6-9]|2\d|3[01])|192\.168|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])|224|240)\./.test(a) : /^(::|fc|fd|fe[89ab])/i.test(a)))) throw Error('Непубличный сетевой адрес запрещён');
-    const r=await fetch(u,{redirect:'manual',headers:{'User-Agent':agent,'Accept':'text/html,application/json'},signal:AbortSignal.timeout(25000)});
-    if([301,302,303,307,308].includes(r.status)) { await r.body?.cancel(); u=checkUrl(new URL(r.headers.get('location'),u).href); continue; }
+    const options=jsonBody ? {method:'POST',body:JSON.stringify(jsonBody)} : {};
+    const r=await fetch(u,{...options,redirect:'manual',headers:{'User-Agent':agent,'Accept':'text/html,application/json',...(jsonBody?{'Content-Type':'application/json'}:{})},signal:AbortSignal.timeout(25000)});
+    if([301,302,303,307,308].includes(r.status)) {
+      await r.body?.cancel();
+      u=checkUrl(new URL(r.headers.get('location'),u).href,hosts);
+      if(onRedirect) await onRedirect(u.href);
+      continue;
+    }
     if(!r.ok) {await r.body?.cancel(); throw Error(`HTTP ${r.status}: источник недоступен`);}
     let size=0; const chunks=[];
     for await(const chunk of r.body) { size+=chunk.length; if(size>maxBytes) throw Error('Ответ источника слишком большой'); chunks.push(chunk); }
@@ -25,16 +31,19 @@ export async function getText(raw, maxBytes=5000000) {
   throw Error('Слишком много перенаправлений');
 }
 const robotsCache=new Map();
-export async function getHtml(url) {
-  const u=checkUrl(url), root=`${u.origin}/robots.txt`;
+async function checkRobots(url, hosts) {
+  const u=checkUrl(url,hosts), root=`${u.origin}/robots.txt`;
   let cached=robotsCache.get(root);
   if(!cached || Date.now()-cached.time>3600000) {
     let text;
-    try {text=await getText(root,500000);} catch(e) {
+    try {text=await getText(root,500000,hosts);} catch(e) {
       if(e.message.startsWith('HTTP 404:')) text=''; else throw Error('Не удалось проверить robots.txt; HTML-загрузка остановлена');
     }
     cached={time:Date.now(),parser:robotsParser(root,text)}; robotsCache.set(root,cached);
   }
   if(cached.parser.isAllowed(url,agent)===false) throw Error('robots.txt запрещает загрузку этой страницы');
-  return getText(url);
+}
+export async function getHtml(url, hosts=allowed, maxBytes=5000000) {
+  await checkRobots(url,hosts);
+  return getText(url,maxBytes,hosts,undefined,next=>checkRobots(next,hosts));
 }

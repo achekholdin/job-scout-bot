@@ -5,7 +5,7 @@ import { jobMessage,jobActions } from './telegram.js';
 import { sourceHost } from './boards.js';
 
 export class Engine {
-  constructor(store,tg,owner,collector=collect) {Object.assign(this,{store,tg,owner,collector});this.busy=false;this.sending=false;}
+  constructor(store,tg,owner,collector=(source,searches)=>collect(source,undefined,undefined,searches)) {Object.assign(this,{store,tg,owner,collector});this.busy=false;this.sending=false;}
   hasActiveSearches() {
     return this.store.all('searches').some(search=>search.enabled);
   }
@@ -25,7 +25,7 @@ export class Engine {
       const scanSource=async s=>{
         if(!this.hasActiveSearches()||!this.store.get('sources',s.id)?.enabled) return;
         try {
-          const result=await this.collector(s);
+          const result=await this.collector(s,this.store.all('searches').filter(search=>search.enabled));
           const searches=this.store.all('searches');
           if(!searches.some(search=>search.enabled)) return;
           const current=this.store.get('sources',s.id);
@@ -78,12 +78,19 @@ export class Engine {
     this.sending=true;
     try {
       // Source errors are announced at most once a day and respect quiet hours.
-      const failed=this.store.all('sources').find(s=>s.enabled&&s.error&&Date.now()-(s.lastAlert||0)>86400000);
-      if(failed) {
+      const failures=this.store.all('sources').filter(s=>s.enabled&&s.error);
+      const failed=failures.find(s=>!s.catalog&&Date.now()-(s.lastAlert||0)>86400000);
+      const companies=failures.filter(s=>s.catalog);
+      if(failed || companies.length && Date.now()-(config.lastCompanyAlert||0)>86400000) {
         try {
-          await this.tg.send(this.owner,`⚠️ Источник ${failed.name}: ${failed.error}\nЭто ошибка проверки, а не отсутствие вакансий. Подробности: /status`);
-          const current=this.store.get('sources',failed.id);
-          if(current)this.store.put('sources',failed.id,{...current,lastAlert:Date.now()});
+          if(failed) {
+            await this.tg.send(this.owner,`⚠️ Источник ${failed.name}: ${failed.error}\nЭто ошибка проверки, а не отсутствие вакансий. Подробности: /status`);
+            const current=this.store.get('sources',failed.id);
+            if(current)this.store.put('sources',failed.id,{...current,lastAlert:Date.now()});
+          } else {
+            await this.tg.send(this.owner,`Ошибки при проверке компаний ID Agent: ${companies.length}. Подробности по источникам в /status.`);
+            this.store.patch({lastCompanyAlert:Date.now()});
+          }
           await sleep(1100);
         } catch(e) {this.store.patch({nextDelivery:Date.now()+Math.max(60,e.retryAfter||0)*1000});return;}
       }

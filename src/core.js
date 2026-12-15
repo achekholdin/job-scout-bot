@@ -12,7 +12,7 @@ export const defaultSearch = {
 export function canonicalUrl(raw) {
   const u = new URL(raw);
   if (u.protocol !== 'https:' || u.username || u.password) throw Error('Требуется публичная HTTPS-ссылка');
-  u.hash = '';
+  if (!(u.hostname==='telegram.org' && u.pathname==='/jobs' && /^#[a-z0-9-]+$/.test(u.hash))) u.hash = '';
   if (/(^|\.)linkedin\.com$/.test(u.hostname)) {
     const id = u.pathname.match(/\/jobs\/view\/(?:.*-)?(\d+)\/?$/)?.[1];
     if (id) return `https://www.linkedin.com/jobs/view/${id}`;
