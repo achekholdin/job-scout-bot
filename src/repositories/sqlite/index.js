@@ -1,0 +1,45 @@
+import { DatabaseSync } from 'node:sqlite';
+import { initialize } from '../../storage.js';
+import { createSettingsRepository } from './settings.js';
+import { createSearchRepository } from './searches.js';
+import { createSourceRepository } from './sources.js';
+import { createJobRepository } from './jobs.js';
+import { createNotificationRepository } from './notifications.js';
+
+// All repositories in a transaction share this connection. No I/O awaits
+// or network calls belong inside a synchronous SQLite transaction.
+function transaction(db, work) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = work();
+    if (typeof result?.then === 'function') throw new TypeError('Expected synchronous transaction');
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+export function openSqliteRepositories(path, {owner: userId, timezone, confirmOwner}) {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
+    const backupPath = initialize(db, path, {owner: userId, timezone, confirmOwner});
+    db.exec('PRAGMA journal_mode=WAL');
+    return {
+      userId,
+      backupPath,
+      settings: createSettingsRepository(db, userId),
+      searches: createSearchRepository(db, userId),
+      sources: createSourceRepository(db, userId),
+      jobs: createJobRepository(db, userId),
+      notifications: createNotificationRepository(db, userId),
+      transaction: work => transaction(db, work),
+      close: () => db.close(),
+    };
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}

@@ -107,10 +107,11 @@ test('migration errors roll back schema and data together', t => {
   checkLegacy(path);
 });
 
-test('owner queries ignore records belonging to another user, including FTS, marks and delivery', () => {
-  const store = new Store(':memory:',{owner});
+test('owner queries ignore records belonging to another user, including FTS, marks and delivery', t => {
+  const {path} = tempDatabase(t);
+  const store = new Store(path,{owner});
+  const db = new DatabaseSync(path);
   try {
-    const db = store.db;
     db.exec(`INSERT INTO users VALUES('77','member');
       INSERT INTO searches VALUES(88,'77','{"name":"secret"}');
       INSERT INTO sources VALUES(22,'{"type":"email"}');
@@ -121,6 +122,9 @@ test('owner queries ignore records belonging to another user, including FTS, mar
     store.remove('searches',88);
     store.remove('sources',22);
     assert.throws(() => store.ingest([job],{id:22},[]), /Unknown source subscription/);
+    db.prepare('INSERT INTO scan_history VALUES(22,?,1,1,1,0,NULL)').run(Date.now());
+    assert.equal(store.week(22).scans,0);
+    assert.throws(() => store.recordScanFailure({id:22,error:'private'}), /Unknown source subscription/);
     assert.equal(store.get('searches',88),undefined);
     assert.equal(store.get('sources',22),undefined);
     assert.equal(db.prepare('SELECT data FROM searches WHERE id=88').get().data,'{"name":"secret"}');
@@ -139,7 +143,7 @@ test('owner queries ignore records belonging to another user, including FTS, mar
     assert.equal(store.get('sources',1),undefined);
     assert.equal(db.prepare("SELECT enabled FROM source_subscriptions WHERE source_id=1 AND user_id='77'").get().enabled,1);
     assert.equal(store.getJob(job.id).active,true);
-  } finally { store.close(); }
+  } finally { db.close(); store.close(); }
 });
 
 test('startup blocks legacy delivery and binding runs offline under the application lock', t => {

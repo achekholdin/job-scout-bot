@@ -37,8 +37,10 @@ export class Engine {
           const current=this.store.get('sources',s.id);if(!current?.enabled) return;
           errors++;
           const failures=(current.failures||0)+1;
-          this.store.recordScan(s.id,null,null,null,null,safeError(e));
-          this.store.put('sources',s.id,{...current,failures,error:safeError(e),nextTry:Date.now()+Math.min(1440,30*2**Math.min(failures-1,6))*60000});
+          this.store.recordScanFailure({
+            ...current, failures, error:safeError(e),
+            nextTry:Date.now()+Math.min(1440,30*2**Math.min(failures-1,6))*60000
+          });
         }
       };
       await Promise.all(Array.from({length:Math.min(3,byHost.size)},async()=>{
