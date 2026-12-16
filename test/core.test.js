@@ -12,7 +12,7 @@ import { mkdtempSync,rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const job=(n=1,extra={})=>normalizeJob({title:'Senior QA Engineer',url:`https://dev.bg/company/jobads/test-${n}/`,source:'Test',sourceId:1,...extra});
-const setup=()=>{const store=new Store(':memory:');store.patch({quiet:'off'});store.put('sources',1,{id:1,type:'devbg',name:'Test',enabled:true});return store;};
+const setup=()=>{const store=new Store(':memory:',{owner:'42'});store.patch({quiet:'off'});store.put('sources',1,{id:1,type:'devbg',name:'Test',enabled:true});return store;};
 test('URL tracking removed, meaningful query preserved',()=>{
  assert.equal(canonicalUrl('https://www.jobs.bg/job.php?job_sid=42&utm_source=test#x'),'https://www.jobs.bg/job.php?job_sid=42');
  assert.equal(canonicalUrl('https://www.linkedin.com/jobs/view/senior-qa-123456?trackingId=a'),'https://www.linkedin.com/jobs/view/123456');
@@ -67,8 +67,8 @@ test('email extracts only recognized job URLs, skips unsubscribe and generic lab
  const jobs=parseEmail(html,'',{id:1,name:'Email'});assert.equal(jobs.length,2);assert.equal(jobs[0].url,'https://www.linkedin.com/jobs/view/123');assert.equal(jobs[0].location,'');
 });
 test('SQLite dedupe survives restart and preserves pending delivery',()=>{
- const dir=mkdtempSync(join(tmpdir(),'jobs-test-')),path=join(dir,'db');let db=new Store(path);
- db.ingest([job()],db.get('sources',1),db.all('searches'));db.close();db=new Store(path);
+ const dir=mkdtempSync(join(tmpdir(),'jobs-test-')),path=join(dir,'db');let db=new Store(path,{owner:'42'});
+ db.ingest([job()],db.get('sources',1),db.all('searches'));db.close();db=new Store(path,{owner:'42'});
  assert.equal(db.pending().length,1);db.ingest([job()],db.get('sources',1),db.all('searches'));assert.equal(db.pending().length,1);
  db.delivered(job().id);db.ingest([job()],db.get('sources',1),db.all('searches'));assert.equal(db.pending().length,0);db.close();rmSync(dir,{recursive:true});
 });
@@ -80,37 +80,41 @@ test('first batch capped, later batch queued; overlaps sent once',()=>{
 });
 test('failed delivery remains pending and backs off',async()=>{
  const db=setup();db.ingest([job()],db.get('sources',1),db.all('searches'));
- await new Engine(db,{send:async()=>{throw Error('offline');}},1).deliver();assert.equal(db.pending().length,1);assert.ok(db.config().nextDelivery>Date.now());db.close();
+ await new Engine(db,{send:async()=>{throw Error('offline');}}).deliver();assert.equal(db.pending().length,1);assert.ok(db.config().nextDelivery>Date.now());db.close();
 });
 test('successful delivery marked only after success',async()=>{
  const db=setup();db.ingest([job()],db.get('sources',1),db.all('searches'));let sent=0;
- await new Engine(db,{send:async()=>{sent++;}},1).deliver();assert.equal(sent,1);assert.equal(db.pending().length,0);db.close();
+ await new Engine(db,{send:async()=>{sent++;}}).deliver();assert.equal(sent,1);assert.equal(db.pending().length,0);db.close();
 });
 test('paused and quiet delivery do not lose items',async()=>{
  const db=setup();db.ingest([job()],db.get('sources',1),db.all('searches'));db.patch({paused:true});
- await new Engine(db,{send:async()=>assert.fail('should not send')},1).deliver();assert.equal(db.pending().length,1);db.close();
+ await new Engine(db,{send:async()=>assert.fail('should not send')}).deliver();assert.equal(db.pending().length,1);db.close();
 });
 test('changed filters suppress stale queued match',async()=>{
  const db=setup();db.ingest([job()],db.get('sources',1),db.all('searches'));db.put('searches',1,{...defaultSearch,keywords:['DevOps']});
- await new Engine(db,{send:async()=>assert.fail('should not send')},1).deliver();assert.equal(db.pending().length,0);db.close();
+ await new Engine(db,{send:async()=>assert.fail('should not send')}).deliver();assert.equal(db.pending().length,0);db.close();
 });
 test('failing source does not prevent other sources; cursor stored atomically',async()=>{
  const db=setup();db.add('sources',{type:'email',name:'Email',enabled:true});
- const engine=new Engine(db,{},1,async s=>{if(s.id===1)throw Error('HTTP 403: источник недоступен');return {jobs:[job(20,{sourceId:2})],cursor:{uid:42,validity:'1'}};});
+ const engine=new Engine(db,{},async s=>{if(s.id===1)throw Error('HTTP 403: источник недоступен');return {jobs:[job(20,{sourceId:2})],cursor:{uid:42,validity:'1'}};});
  await engine.scan();assert.equal(db.get('sources',1).failures,1);assert.equal(db.get('sources',2).cursor.uid,42);assert.equal(db.stats().pending,1);db.close();
 });
 test('source backoff respected by manual scan',async()=>{
  const db=setup();db.put('sources',1,{...db.get('sources',1),nextTry:Date.now()+100000});
- await new Engine(db,{},1,async()=>assert.fail('should not fetch')).scan();db.close();
+ await new Engine(db,{},async()=>assert.fail('should not fetch')).scan();db.close();
 });
 test('unauthorized Telegram user and group cannot edit settings',async()=>{
- const db=setup(), c=new Commands(db,{send:async()=>assert.fail('no response')},'42',{});
+ const db=setup(), c=new Commands(db,{send:async()=>assert.fail('no response')},{});
  await c.handle({message:{from:{id:99},chat:{id:99,type:'private'},text:'/pause'}});
  await c.handle({message:{from:{id:42},chat:{id:-1,type:'group'},text:'/pause'}});
+ const message={from:{id:42},chat:{id:42,type:'private'}};
+ await c.handle({callback_query:{data:'pause',message,from:{id:99}}});
+ await c.handle({callback_query:{data:'pause',message}});
+ await c.handle({callback_query:{data:'pause',message:{chat:{id:99,type:'private'}},from:{id:42}}});
  assert.equal(db.config().paused,false);db.close();
 });
 test('authorized user can create and configure searches through Telegram',async()=>{
- const db=setup(),messages=[],c=new Commands(db,{send:async(_,t)=>messages.push(t)},'42',{});
+ const db=setup(),messages=[],c=new Commands(db,{send:async(_,t)=>messages.push(t)},{});
  const send=text=>c.handle({message:{from:{id:42},chat:{id:42,type:'private'},text}});
  await send('/add My QA | Manual QA, QA Engineer');await send('/set 2 locations Sofia, София');await send('/set 2 salary 2800 EUR month net');
  assert.equal(db.get('searches',2).salaryMin,2800);assert.equal(db.get('searches',2).locations.length,2);assert.equal(messages.length,3);db.close();
@@ -121,7 +125,7 @@ test('Telegram filter editor saves button choices and replies to the active prom
    call:async()=>{},
    send:async(_,text,markup)=>({message_id:messages.push({text,markup})})
  };
- const commands=new Commands(db,tg,'42',{});
+ const commands=new Commands(db,tg,{});
  const from={id:42}, chat={id:42,type:'private'};
  const send=(text,messageId)=>commands.handle({message:{from,chat,text,reply_to_message:{message_id:messageId}}});
  const click=label=>{
@@ -159,13 +163,13 @@ test('Telegram filter editor saves button choices and replies to the active prom
 });
 test('manual button bypasses the timer and stopping the last filter discards in-flight results',async()=>{
  const db=setup(),messages=[];
- db.patch({nextScan:Date.now()+60000});
+ db.patchBot({nextScan:Date.now()+60000});
  let finish;
  const sourceResult=new Promise(resolve=>{finish=resolve;});
  let calls=0;
  const tg={call:async()=>{},send:async(_,text)=>{messages.push(text);}};
- const engine=new Engine(db,tg,42,async()=>{calls++;return sourceResult;});
- const commands=new Commands(db,tg,42,engine);
+ const engine=new Engine(db,tg,async()=>{calls++;return sourceResult;});
+ const commands=new Commands(db,tg,engine);
  const click=()=>commands.handle({callback_query:{
    id:'click',data:'scan',from:{id:42},message:{chat:{id:42,type:'private'}}
  }});
@@ -180,7 +184,7 @@ test('manual button bypasses the timer and stopping the last filter discards in-
    finish({jobs:[job()]});
    await new Promise(resolve=>setImmediate(resolve));
    assert.equal(db.stats().jobs,0);
-   db.patch({nextScan:0});
+   db.patchBot({nextScan:0});
    await engine.tick();
    await click();
    assert.equal(calls,1);
@@ -196,7 +200,7 @@ test('filter wizard supports back, multiselect, skip and cancellation',async()=>
      if(method==='editMessageText') messages.set(data.message_id,{text:data.text,markup:data.reply_markup});
    }
  };
- const commands=new Commands(db,tg,42,{});
+ const commands=new Commands(db,tg,{});
  const from={id:42},chat={id:42,type:'private'};
  const send=text=>commands.handle({message:{chat,from,text}});
  const click=(label,messageId=latest)=>{
@@ -275,8 +279,8 @@ test('Telegram registers Ashby boards and finds vacancies already in the catalog
  const db=setup();
  try {
    const messages=[];
-   const commands=new Commands(db,{send:async (_owner,text,markup)=>messages.push({text,markup})},1,{});
-   const send=text=>commands.handle({message:{chat:{id:1,type:'private'},from:{id:1},text}});
+   const commands=new Commands(db,{send:async (_owner,text,markup)=>messages.push({text,markup})},{});
+   const send=text=>commands.handle({message:{chat:{id:42,type:'private'},from:{id:42},text}});
    await send('/source ashby DemoBoard');
    const source=db.all('sources').find(entry=>entry.type==='ashby');
    assert.equal(source.board,'DemoBoard');
@@ -347,7 +351,7 @@ test('catalog migration indexes old vacancies and preserves actions and open pub
    const vacancy=job(1,{description:'Playwright regression testing',applyUrl:'https://example.com/role/1'});
    legacy.prepare('INSERT INTO jobs VALUES(?,?,?)').run(vacancy.id,JSON.stringify(vacancy),1);
    legacy.close();
-   db=new Store(path);
+   db=new Store(path,{owner:'42',confirmOwner:'42'});
    assert.equal(db.catalog({...defaultSearch,enabled:false},1,5,'playwright').jobs[0].id,vacancy.id);
    db.ingest([vacancy],db.get('sources',1),[],true);
    db.ingest([job(2,{sourceId:2,applyUrl:vacancy.applyUrl})],db.get('sources',2),[]);
@@ -385,7 +389,7 @@ test('daily digest observes local time and marks one delivery per day',async()=>
    db.patch({timezone:'Europe/Sofia',deliveryMode:'daily'});
    db.ingest([job(1)],db.get('sources',1),db.all('searches'));
    const messages=[];
-   const engine=new Engine(db,{send:async (_owner,text)=>messages.push(text)},1);
+   const engine=new Engine(db,{send:async (_owner,text)=>messages.push(text)});
    await engine.deliverDigest(db.config(),new Date('2026-01-02T06:59:00Z'));
    assert.equal(messages.length,0);
    await engine.deliverDigest(db.config(),new Date('2026-01-02T07:00:00Z'));
@@ -416,12 +420,12 @@ test('ingest rollback prevents skipped email cursor',()=>{
  assert.equal(db.stats().jobs,0);assert.equal(db.get('sources',1).cursor,undefined);db.close();
 });
 test('disabled source during in-flight scan is not ingested',async()=>{
- const db=setup();const e=new Engine(db,{},1,async()=>{db.put('sources',1,{...db.get('sources',1),enabled:false});return {jobs:[job()]};});
+ const db=setup();const e=new Engine(db,{},async()=>{db.put('sources',1,{...db.get('sources',1),enabled:false});return {jobs:[job()]};});
  await e.scan();assert.equal(db.stats().jobs,0);db.close();
 });
 test('scan mutex prevents overlapping source requests',async()=>{
  const db=setup();let unblock;const gate=new Promise(r=>{unblock=r;});let calls=0;
- const e=new Engine(db,{},1,async()=>{calls++;await gate;return {jobs:[]};});
+ const e=new Engine(db,{},async()=>{calls++;await gate;return {jobs:[]};});
  const run=e.scan();assert.equal(await e.scan(),'Проверка уже идёт.');unblock();await run;assert.equal(calls,1);db.close();
 });
 test('Telegram long polling aborts promptly for Docker SIGTERM shutdown',async()=>{

@@ -26,7 +26,7 @@ test('old and wizard modes agree, and unknown format can be reviewed without not
 });
 
 test('catalog ranks skills, separates partial matches and queues only confirmed ones',()=>{
-  const db=new Store(':memory:');
+  const db=new Store(':memory:',{owner:'42'});
   try {
     const jobs=[vacancy(1),vacancy(2,{mode:''}),vacancy(3,{description:'SQL testing'})];
     const source=db.get('sources',1);
@@ -50,13 +50,13 @@ test('legacy saved marks survive migration, hide/undo and independent applicatio
     old.exec('CREATE TABLE job_actions(job_id TEXT PRIMARY KEY,state TEXT NOT NULL,updated INTEGER NOT NULL)');
     old.prepare('INSERT INTO job_actions VALUES(?,?,?)').run(job.id,'saved',1);
     old.close();
-    db=new Store(path);
+    db=new Store(path,{owner:'42',confirmOwner:'42'});
     db.ingest([job],db.get('sources',1),[qa]);
     for (const action of ['applied','saved','hidden']) assert.ok(db.setJobAction(job.id,action));
     assert.ok(db.hideReason(job.id,'role'));
     assert.deepEqual(db.catalog(qa).jobs,[]);
     db.setJobAction(job.id,'unhide');
-    db.close();db=new Store(path);
+    db.close();db=new Store(path,{owner:'42'});
     assert.equal(db.catalog(qa).jobs.length,1);
     for(const state of ['saved','applied']) assert.equal(db.trackedJobs(state)[0].id,job.id);
     assert.equal(db.pending()[0].action,'applied');
@@ -102,7 +102,7 @@ test('SmartRecruiters paginates summaries and rejects a truncated snapshot',asyn
 });
 
 test('Telegram opens the active search, reviews incomplete jobs and connects a company by reply',async()=>{
-  const db=new Store(':memory:'),messages=[];
+  const db=new Store(':memory:',{owner:'42'}),messages=[];
   try {
     const tg={send:async(owner,text,markup)=>{
       messages.push({text,markup});return {message_id:messages.length};
@@ -110,7 +110,7 @@ test('Telegram opens the active search, reviews incomplete jobs and connects a c
     const job=vacancy(1,{mode:''});
     db.put('searches',1,qa);
     db.ingest([job],db.get('sources',1),[qa]);
-    const bot=new Commands(db,tg,42,{collector:async()=>({jobs:[job]})});
+    const bot=new Commands(db,tg,{collector:async()=>({jobs:[job]})});
     const chat={type:'private',id:42},from={id:42};
     const send=(text,reply)=>bot.handle({message:{chat,from,text,reply_to_message:{message_id:reply}}});
     const click=data=>bot.handle({callback_query:{data,id:'cb',from,message:{chat,message_id:messages.length}}});

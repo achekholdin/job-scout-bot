@@ -5,7 +5,7 @@ import { jobMessage,jobActions } from './telegram.js';
 import { sourceHost } from './boards.js';
 
 export class Engine {
-  constructor(store,tg,owner,collector=(source,searches)=>collect(source,undefined,undefined,searches)) {Object.assign(this,{store,tg,owner,collector});this.busy=false;this.sending=false;}
+  constructor(store,tg,collector=(source,searches)=>collect(source,undefined,undefined,searches)) {Object.assign(this,{store,tg,collector});this.busy=false;this.sending=false;}
   hasActiveSearches() {
     return this.store.all('searches').some(search=>search.enabled);
   }
@@ -44,7 +44,7 @@ export class Engine {
       await Promise.all(Array.from({length:Math.min(3,byHost.size)},async()=>{
         for(const sources of hosts) for(const source of sources) await scanSource(source);
       }));
-      this.store.patch({nextScan:Date.now()+this.store.config().interval*60000});
+      this.store.patchBot({nextScan:Date.now()+this.store.botConfig().interval*60000});
       return `Проверка завершена. Новых совпадений в очереди: ${total}. Ошибок источников: ${errors}. Подробности: /status`;
     }finally{this.busy=false;}
   }
@@ -69,7 +69,7 @@ export class Engine {
       jobs.push(job);
     }
     if(!jobs.length) return;
-    await this.tg.send(this.owner,text);
+    await this.tg.send(this.store.userId,text);
     this.store.deliveredDigest(jobs.map(job=>job.id),day);
   }
   async deliver() {
@@ -84,11 +84,11 @@ export class Engine {
       if(failed || companies.length && Date.now()-(config.lastCompanyAlert||0)>86400000) {
         try {
           if(failed) {
-            await this.tg.send(this.owner,`⚠️ Источник ${failed.name}: ${failed.error}\nЭто ошибка проверки, а не отсутствие вакансий. Подробности: /status`);
+            await this.tg.send(this.store.userId,`⚠️ Источник ${failed.name}: ${failed.error}\nЭто ошибка проверки, а не отсутствие вакансий. Подробности: /status`);
             const current=this.store.get('sources',failed.id);
             if(current)this.store.put('sources',failed.id,{...current,lastAlert:Date.now()});
           } else {
-            await this.tg.send(this.owner,`Ошибки при проверке компаний ID Agent: ${companies.length}. Подробности по источникам в /status.`);
+            await this.tg.send(this.store.userId,`Ошибки при проверке компаний ID Agent: ${companies.length}. Подробности по источникам в /status.`);
             this.store.patch({lastCompanyAlert:Date.now()});
           }
           await sleep(1100);
@@ -116,7 +116,7 @@ export class Engine {
           const first=this.store.all('searches').find(search=>matches(current,search));
           const reasons=first?evaluate(current,first).reasons.join(' · '):'';
           const assessment=c.ai&&c.profile===profile&&j.description===current.description?ai:'';
-          await this.tg.send(this.owner,jobMessage(current,currentHits,[reasons,assessment].filter(Boolean).join('\n')),jobActions(current));
+          await this.tg.send(this.store.userId,jobMessage(current,currentHits,[reasons,assessment].filter(Boolean).join('\n')),jobActions(current));
           this.store.delivered(j.id);
         }catch(e) {
           this.store.patch({nextDelivery:Date.now()+Math.max(60,e.retryAfter||0)*1000});
@@ -128,7 +128,7 @@ export class Engine {
   }
   async tick() {
     const c=this.store.config();
-    if(!c.paused&&Date.now()>=c.nextScan&&this.hasActiveSearches()) await this.scan();
+    if(!c.paused&&Date.now()>=this.store.botConfig().nextScan&&this.hasActiveSearches()) await this.scan();
     await this.deliver();
   }
 }

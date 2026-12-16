@@ -1,5 +1,6 @@
 import {
   mkdirSync,
+  existsSync,
   openSync,
   writeFileSync,
   readFileSync,
@@ -9,6 +10,7 @@ import {
 import { resolve, join } from "node:path";
 import { hostname } from "node:os";
 import { Store } from "./db.js";
+import { OwnershipError } from "./storage.js";
 import companies from "./idagent-companies.json" with { type: "json" };
 import { Telegram } from "./telegram.js";
 import { Engine } from "./engine.js";
@@ -24,6 +26,16 @@ if (!/^\d+:[\w-]+$/.test(token || "") || !/^\d+$/.test(owner || "")) {
   process.exit(1);
 }
 const dir = resolve(process.env.DATA_DIR || "./data");
+const database = join(dir, "jobs.sqlite");
+const [action, confirmOwner] = process.argv.slice(2);
+if (action !== undefined && (action !== "--bind-owner" || process.argv.length !== 4 || confirmOwner !== owner)) {
+  console.error("Для привязки укажите --bind-owner ID прежнего владельца. ID должен совпадать с TELEGRAM_OWNER_ID.");
+  process.exit(1);
+}
+if (action && !existsSync(database)) {
+  console.error("Нет jobs.sqlite для привязки. Проверьте DATA_DIR.");
+  process.exit(1);
+}
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 const lock = join(dir, "bot.lock");
 try {
@@ -62,14 +74,27 @@ process.on("exit", () => {
     unlinkSync(lock);
   } catch {}
 });
-const store = new Store(
-  join(dir, "jobs.sqlite"),
-  process.env.TIMEZONE || "Europe/Sofia",
-);
+let store;
+try {
+  store = new Store(database, {
+    owner,
+    confirmOwner,
+    timezone: process.env.TIMEZONE || "Europe/Sofia",
+  });
+} catch (error) {
+  console.error(error instanceof OwnershipError ? error.message :
+    "Не удалось открыть, скопировать или обновить базу. Проверьте DATA_DIR, права доступа и свободное место.");
+  process.exit(1);
+}
+if (action === "--bind-owner") {
+  store.close();
+  console.log("Привязка завершена. Проверенная копия до переноса:", store.backupPath);
+  process.exit(0);
+}
 store.installCompanySources(companies);
 const tg = new Telegram(token),
-  engine = new Engine(store, tg, owner),
-  commands = new Commands(store, tg, owner, engine);
+  engine = new Engine(store, tg),
+  commands = new Commands(store, tg, engine);
 let stopped = false;
 const stop = () => {
   stopped = true;
@@ -91,7 +116,7 @@ try {
       { command: "help", description: "Все команды" },
     ],
   });
-  await tg.send(owner, `JOB SCOUT BOT ${build.version} ЗАПУЩЕН! 🚀`);
+  await tg.send(store.userId, `JOB SCOUT BOT ${build.version} ЗАПУЩЕН! 🚀`);
   console.log(`Job Scout Bot ${build.version} запущен. Для остановки Ctrl+C.`);
   const timer = setInterval(() => {
     if (stopped) return;
@@ -99,7 +124,7 @@ try {
     if (
       !engine.busy &&
       !c.paused &&
-      Date.now() >= c.nextScan &&
+      Date.now() >= store.botConfig().nextScan &&
       engine.hasActiveSearches()
     ) {
       engine.scan().catch(() => console.error("Ошибка проверки источников."));
@@ -109,14 +134,14 @@ try {
   while (!stopped) {
     try {
       const updates = await tg.call("getUpdates", {
-        offset: store.config().offset,
+        offset: store.botConfig().offset,
         timeout: 25,
         allowed_updates: ["message", "callback_query"],
       });
       for (const update of updates) {
         if (stopped) break;
         await commands.handle(update);
-        store.patch({ offset: update.update_id + 1 });
+        store.patchBot({ offset: update.update_id + 1 });
       }
     } catch (e) {
       if (stopped) break;
@@ -131,7 +156,7 @@ try {
   clearInterval(timer);
   // Exit promptly after stopping polling; SQLite commits are synchronous and atomic.
   store.close();
-  await tg.send(owner, "БОТ ВЫКЛЮЧЕН 😒").catch(console.error);
+  await tg.send(store.userId, "БОТ ВЫКЛЮЧЕН 😒").catch(console.error);
   process.exit(0);
 } catch (e) {
   console.error(

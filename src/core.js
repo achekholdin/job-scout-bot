@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 export const defaults = {
-  paused: false, interval: 60, timezone: 'Europe/Sofia', quiet: '22:00-08:00',
-  ai: false, profile: '', nextScan: 0, nextDelivery: 0, offset: 0
+  paused: false, timezone: 'Europe/Sofia', quiet: '22:00-08:00',
+  ai: false, profile: '', nextDelivery: 0
 };
 export const defaultSearch = {
   name: 'QA', keywords: ['QA Engineer', 'Manual QA', 'Quality Assurance', 'QA Tester', 'Senior QA'],

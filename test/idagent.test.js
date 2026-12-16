@@ -18,7 +18,7 @@ test('directory reads hiring labels only and includes qualified labels',()=>{
 });
 
 test('installation preserves an existing board, disabled sources and removals across restarts',()=>{
-  const store=new Store(':memory:');
+  const store=new Store(':memory:',{owner:'42'});
   try {
     const id=store.add('sources',{type:'ashby',board:'Perplexity',enabled:false});
     store.installCompanySources(companies);
