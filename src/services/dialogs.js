@@ -23,21 +23,24 @@ export function dialogAction(state, data, messageId) {
 
 // Each Store already binds its repositories to one verified user. Serialize
 // only that user's commands for the same chat, never the network work of other chats.
-export function createDialogs({sessions, searches, transaction}) {
+export function createDialogs({sessions, searches, transaction}, active = () => true) {
   const tails = new Map();
 
   function open(chatId) {
     return {
       state: sessions.load(chatId),
       save(state) {
+        if (!active()) return;
         sessions.save(chatId, state, Date.now() + dialogLifetime);
         this.state = state;
       },
       clear() {
+        if (!active()) return;
         if (this.state) sessions.clear(chatId);
         this.state = null;
       },
       finishDraft(search) {
+        if (!active()) throw Error('Доступ отозван.');
         const id = transaction(() => {
           // The callback acknowledgement awaited Telegram before this write.
           const current = sessions.load(chatId);
@@ -57,7 +60,7 @@ export function createDialogs({sessions, searches, transaction}) {
   return async function withDialog(chat, handle) {
     const chatId = String(chat);
     const previous = tails.get(chatId) ?? Promise.resolve();
-    const run = previous.then(() => handle(open(chatId)));
+    const run = previous.then(() => active() ? handle(open(chatId)) : undefined);
     const tail = run.then(() => {}, () => {});
     tails.set(chatId, tail);
     try {

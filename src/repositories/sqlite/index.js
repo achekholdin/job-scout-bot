@@ -6,6 +6,7 @@ import { createSourceRepository } from './sources.js';
 import { createJobRepository } from './jobs.js';
 import { createNotificationRepository } from './notifications.js';
 import { createSessionRepository } from './sessions.js';
+import { createUserRepository } from './users.js';
 
 // All repositories in a transaction share this connection. No I/O awaits
 // or network calls belong inside a synchronous SQLite transaction.
@@ -28,16 +29,22 @@ export function openSqliteRepositories(path, {owner: userId, timezone, confirmOw
     db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
     const backupPath = initialize(db, path, {owner: userId, timezone, confirmOwner});
     db.exec('PRAGMA journal_mode=WAL');
-    return {
-      userId,
-      backupPath,
-      settings: createSettingsRepository(db, userId),
-      searches: createSearchRepository(db, userId),
-      sources: createSourceRepository(db, userId),
-      jobs: createJobRepository(db, userId),
-      notifications: createNotificationRepository(db, userId),
-      sessions: createSessionRepository(db, userId),
+    const personal = id => ({
+      userId: id,
+      settings: createSettingsRepository(db, id),
+      searches: createSearchRepository(db, id),
+      jobs: createJobRepository(db, id),
+      sessions: createSessionRepository(db, id),
       transaction: work => transaction(db, work),
+    });
+    const users = createUserRepository(db, userId, timezone);
+    return {
+      ...personal(userId),
+      backupPath,
+      users,
+      member: id => users.active(id) ? personal(id) : null,
+      sources: createSourceRepository(db, userId),
+      notifications: createNotificationRepository(db, userId),
       close: () => db.close(),
     };
   } catch (error) {

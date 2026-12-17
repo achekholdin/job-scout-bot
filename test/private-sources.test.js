@@ -105,9 +105,10 @@ test('private queries, source updates and mailbox credentials are restricted to 
   assert.equal(store.get('sources',id).enabled,true);
   assert.equal(store.canReadMailbox(id),false);
   let calls = 0;
-  await new Engine(store,{},async () => { calls++; return {jobs:[]}; }).scan();
+  const report = await new Engine(store,{},async () => { calls++; return {jobs:[]}; }).scan();
   assert.equal(calls,0);
-  assert.match(store.get('sources',id).error,/IMAP/);
+  assert.match(report,/IMAP/);
+  assert.equal(store.week(id).errors,0);
 });
 
 test('two owners can keep distinct private copies of the same URL and application link', t => {

@@ -1,11 +1,29 @@
 import { dialogAction, dialogKeyboard } from './services/dialogs.js';
+import { resolveUser, permitted, manageAccess } from './services/access.js';
 import { defaultSearch, list, evaluate, matches } from './core.js';
 import { boards, boardFromUrl, validBoard, careerSite } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
-import { menu, jobActions, jobMessage } from './telegram.js';
+import { menu, memberMenu, jobActions, jobMessage } from './telegram.js';
+const memberIntro='Доступен ручной поиск по публичному каталогу. Автоматические уведомления для участников пока отключены.';
+const memberHelp=`${memberIntro}
+/menu — меню
+/find — найти вакансии
+/searches — мои поиски и их номера
+/filters — изменить фильтры
+/add — создать поиск
+/set ID поле значение — изменить поиск
+/remove ID — удалить поиск
+/saved — сохранённые вакансии
+/applied — мои отклики
+/cancel — отменить ввод
+/version — версия бота
+Настройки будущих уведомлений — /pause, /resume, /quiet, /timezone и /delivery.`;
 export const help=`Команды (значения без угловых скобок):
 /menu — меню
+/allow ID — дать доступ к публичному каталогу (сбор почты приостановится)
+/revoke ID — отозвать доступ
+/users — список участников
 /searches — поиски
 /filters — открыть редактор фильтров
 /add — создать фильтр по шагам
@@ -133,9 +151,11 @@ export class Commands {
 
   async handle(update) {
     const cb=update.callback_query, msg=cb ? cb.message : update.message, from=cb ? cb.from : msg?.from;
-    if(String(from?.id)!==this.store.userId||msg?.chat?.type!=='private'||String(msg.chat.id)!==this.store.userId) return;
-    return this.store.withDialog(String(msg.chat.id), session =>
-      new Conversation(this,session).handle(msg,cb));
+    const store=resolveUser(this.store,msg,from);
+    if(!store) return;
+    const engine=store.role==='owner' ? this.engine : undefined;
+    return store.withDialog(String(msg.chat.id), session =>
+      new Conversation({store,tg:this.tg,engine},session).handle(msg,cb));
   }
 }
 
@@ -363,7 +383,7 @@ class Conversation {
         // An expired Telegram callback cannot be acknowledged again on retry.
         if (error.message !== 'Telegram API 400') throw error;
       }
-      if(!action) return;
+      if(!action || !this.store.active) return;
       text='/'+action;
     }
     if(!text) return;
@@ -404,6 +424,10 @@ class Conversation {
     const m=text.match(/^\/(\w+)(?:@\w+)?(?:\s+([\s\S]*))?$/);
     if(!m) return this.tg.send(this.store.userId,'Используйте /menu или /help.');
     let cmd=m[1].toLowerCase(), args=(m[2]||'').trim(),out='';
+    if(!permitted(this.store.role,cmd,Boolean(cb))) {
+      return this.tg.send(this.store.userId,'Команда недоступна. Список доступных команд — /help.');
+    }
+    const owner=this.store.role==='owner';
     try {
       if(['start','menu','filters','searches','add','find','incomplete','saved','applied','sources','set','remove'].includes(cmd)) {
         this.session.clear();
@@ -419,11 +443,13 @@ class Conversation {
         this.session.save({boardPrompt:prompt.message_id});
         return;
       }
-      if(['start','menu'].includes(cmd)) return this.tg.send(this.store.userId,'Job Scout · вакансии и отклики',menu);
+      if(['start','menu'].includes(cmd)) return this.tg.send(this.store.userId,
+        owner?'Job Scout · вакансии и отклики':memberIntro,owner?menu:memberMenu);
       if(cmd==='filters'||(cb&&cmd==='searches')) return this.showFilters();
       if(cmd==='filter') return await this.editFilter(args);
       if(cmd==='draft'&&cb) return await this.draftAction(args,msg.message_id);
-      if(cmd==='help') out=help;
+      if(['allow','revoke','users'].includes(cmd)) out=manageAccess(this.store,cmd,args);
+      else if(cmd==='help') out=owner?help:memberHelp;
       else if(cmd==='cancel'){
         if(this.draft) {
           this.session.clear();
@@ -529,7 +555,7 @@ class Conversation {
         const toggle=`${partial?'find':'incomplete'} ${id} 1${query?' '+query:''}`;
         if(Buffer.byteLength(toggle)<=64) rows.push([button(partial?'К совпадениям':'С неполными данными',toggle)]);
         const next=hasMore&&page<10000?`\n\nДальше: /${route} ${id} ${page+1}${query?' '+query:''}`:'';
-        const last=Math.max(0,...this.store.all('sources').filter(s=>s.enabled).map(s=>s.lastSuccess||0));
+        const last=owner && Math.max(0,...this.store.all('sources').filter(s=>s.enabled).map(s=>s.lastSuccess||0));
         const checked=last?'\nПоследнее обновление источника: '+new Intl.DateTimeFormat('ru',{dateStyle:'short',timeStyle:'short',timeZone:this.store.config().timezone}).format(last):'';
         return this.tg.send(this.store.userId,`${search.name}${partial?' · неполные данные':''} · страница ${page}${checked}\n\n${lines.join('\n\n')||'Совпадений на этой странице нет.'}${next}`,keyboard(...rows));
       }
@@ -586,6 +612,9 @@ class Conversation {
           return;
         }
       } else out='Неизвестная команда. /help';
+      if(!owner && ['pause','resume','toggle','delivery','quiet','timezone'].includes(cmd)) {
+        out='Личные настройки сохранены. Автоматические уведомления для участников пока отключены.';
+      }
     }catch(e){out=e.message;}
     // Split long status/search lists at line boundaries rather than silently truncate.
     for(let start=0;start<out.length;start+=3800) await this.tg.send(this.store.userId,out.slice(start,start+3800));

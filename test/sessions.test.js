@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { Store } from '../src/db.js';
 import { Commands } from '../src/commands.js';
 import { createSessionRepository } from '../src/repositories/sqlite/sessions.js';
-import { createDialogs, dialogLifetime } from '../src/services/dialogs.js';
+import { dialogLifetime } from '../src/services/dialogs.js';
 
 function database(t) {
   const dir = mkdtempSync(join(tmpdir(), 'scout-dialogs-'));
@@ -27,12 +27,12 @@ function database(t) {
   }};
 }
 
-function chat(store) {
+function chat(store, userId = store.userId) {
   const messages = new Map(), answers = [];
   let latest = 0;
   const tg = {
-    async send(userId, text, markup) {
-      assert.equal(userId, store.userId);
+    async send(recipient, text, markup) {
+      assert.equal(recipient, userId);
       messages.set(++latest, {text, markup});
       return {message_id:latest};
     },
@@ -43,7 +43,7 @@ function chat(store) {
   };
   const engine = {collector:async () => ({jobs:[]})};
   let commands = new Commands(store, tg, engine);
-  const from = {id:Number(store.userId)}, dest = {id:from.id, type:'private'};
+  const from = {id:Number(userId)}, dest = {id:from.id, type:'private'};
   return {
     tg, answers, get latest() { return latest; },
     get last() { return messages.get(latest); },
@@ -148,10 +148,10 @@ test('sessions expire after inactivity and stale buttons do not extend the deadl
 
 test('two users and two chats keep independent prompts even with identical message IDs', async t => {
   const file = database(t);
-  file.db.exec("INSERT INTO users VALUES('77','member')");
+  file.store.allow('77');
   const sessions = createSessionRepository(file.db,'77');
-  const second = {userId:'77', withDialog:createDialogs({sessions}), all:()=>[]};
-  const a = chat(file.store), b = chat(second);
+  const second = file.store.forUser('77');
+  const a = chat(file.store), b = chat(file.store,'77');
   await Promise.all([a.send('/add'),b.send('/add')]);
   assert.equal(a.latest,b.latest);
   await Promise.all([a.send('First'),b.send('Second')]);

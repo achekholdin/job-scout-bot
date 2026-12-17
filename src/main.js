@@ -106,15 +106,24 @@ process.on("SIGTERM", stop);
 try {
   if ((await tg.call("getWebhookInfo")).url) throw Error("WEBHOOK_EXISTS");
   await tg.call("getMe");
+  const commonCommands = [
+    { command: "menu", description: "Настройки и поиски" },
+    { command: "find", description: "Найти вакансии" },
+    { command: "saved", description: "Сохранённые" },
+    { command: "applied", description: "Мои отклики" },
+    { command: "filters", description: "Настроить фильтры" },
+    { command: "help", description: "Все команды" },
+  ];
+  await tg.call("setMyCommands", { commands: commonCommands });
   await tg.call("setMyCommands", {
+    scope: { type: "chat", chat_id: Number(store.userId) },
     commands: [
-      { command: "menu", description: "Настройки и поиски" },
-      { command: "find", description: "Найти вакансии" },
-      { command: "saved", description: "Сохранённые" },
-      { command: "applied", description: "Мои отклики" },
+      ...commonCommands,
       { command: "status", description: "Состояние источников" },
       { command: "scan", description: "Проверить вакансии" },
-      { command: "help", description: "Все команды" },
+      { command: "users", description: "Участники и доступ" },
+      { command: "allow", description: "Выдать доступ по Telegram ID" },
+      { command: "revoke", description: "Отозвать доступ по Telegram ID" },
     ],
   });
   await tg.send(store.userId, `JOB SCOUT BOT ${build.version} ЗАПУЩЕН! 🚀`);

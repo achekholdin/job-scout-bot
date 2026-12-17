@@ -23,7 +23,12 @@ export class Engine {
   async scan() {
     if(this.busy) return 'Проверка уже идёт.';
     if(!this.hasActiveSearches()) return 'Нет активных фильтров. Добавьте или включите поиск.';
-    this.busy=true;let total=0, errors=0;
+    this.busy=true;let total=0, errors=0, mailboxPaused=false;
+    const paused = source => {
+      if (source.type!=='email' || this.store.canReadMailbox(source.id)) return false;
+      mailboxPaused=true;
+      return true;
+    };
     try {
       const byHost=new Map();
       for (const source of this.store.all('sources').filter(s=>s.enabled&&(s.nextTry||0)<=Date.now())) {
@@ -34,18 +39,18 @@ export class Engine {
       }
       const hosts=byHost.values();
       const scanSource=async s=>{
-        if(!this.hasActiveSearches()||!this.store.get('sources',s.id)?.enabled) return;
+        if(!this.hasActiveSearches()||!this.store.get('sources',s.id)?.enabled||paused(s)) return;
         try {
           const result=await this.collector(s,this.store.all('searches').filter(search=>search.enabled));
           const searches=this.store.all('searches');
           if(!searches.some(search=>search.enabled)) return;
           const current=this.store.get('sources',s.id);
-          if(!current?.enabled) return;
+          if(!current?.enabled||paused(current)) return;
           const record={...current,...('cursor' in result?{cursor:result.cursor}:{}),failures:0,nextTry:0,lastSuccess:Date.now(),lastCount:result.jobs.length,error:'',warning:result.warning||''};
           total+=this.store.ingest(result.jobs,record,searches,result.complete).queued;
         }catch(e) {
           if(!this.hasActiveSearches()) return;
-          const current=this.store.get('sources',s.id);if(!current?.enabled) return;
+          const current=this.store.get('sources',s.id);if(!current?.enabled||paused(current)) return;
           errors++;
           const failures=(current.failures||0)+1;
           this.store.recordScanFailure({
@@ -58,7 +63,8 @@ export class Engine {
         for(const sources of hosts) for(const source of sources) await scanSource(source);
       }));
       this.store.patchBot({nextScan:Date.now()+this.store.botConfig().interval*60000});
-      return `Проверка завершена. Новых совпадений в очереди: ${total}. Ошибок источников: ${errors}. Подробности: /status`;
+      const note=mailboxPaused?' Сбор почты IMAP приостановлен на время доступа участников.':'';
+      return `Проверка завершена. Новых совпадений в очереди: ${total}. Ошибок источников: ${errors}. Подробности: /status${note}`;
     }finally{this.busy=false;}
   }
   eligible(job) {

@@ -47,7 +47,7 @@ export function createSourceRepository(db, userId) {
       const source = get(id);
       return source?.type === 'email' && source.private && source.enabled &&
         Boolean(db.prepare(`SELECT 1 FROM users WHERE user_id=? AND role='owner'
-          AND NOT EXISTS (SELECT 1 FROM users WHERE user_id<>?)`).get(userId, userId));
+          AND NOT EXISTS (SELECT 1 FROM users WHERE user_id<>? AND role<>'blocked')`).get(userId, userId));
     },
     enabledIds: () => new Set(enabled.all(userId).map(row => row.id)),
     add(source) {
