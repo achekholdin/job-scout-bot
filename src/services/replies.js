@@ -1,0 +1,33 @@
+// Commands prepare serializable replies synchronously. A prompt only becomes
+// active once Telegram has supplied the real message ID for every button.
+export class Replies {
+  items = [];
+  dialog = null;
+
+  send(text, markup) {
+    const id = -(this.items.length + 1);
+    this.items.push({id, text, markup});
+    return {message_id:id};
+  }
+
+  edit(messageId, text, markup) {
+    this.items.push({edit:messageId, text, markup});
+  }
+}
+
+export function sendReply(tg, userId, item) {
+  if (item.edit) return tg.call('editMessageText', {
+    chat_id:userId, message_id:item.edit, text:item.text, reply_markup:item.markup,
+  });
+  return tg.send(userId,item.text,item.markup);
+}
+
+export function confirmReply(plan, result) {
+  const item = plan.items.shift();
+  const state = plan.dialog;
+  if (!state || item.edit) return;
+  for (const [object, key] of [[state,'controlsId'],[state,'boardPrompt'],
+      [state.draft,'messageId'],[state.filterInput,'messageId']]) {
+    if (object?.[key] === item.id) object[key] = result?.message_id;
+  }
+}

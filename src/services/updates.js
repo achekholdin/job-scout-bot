@@ -1,0 +1,111 @@
+import { resolveUser } from './access.js';
+import { confirmReply, sendReply } from './replies.js';
+
+// Keep only the fields read by Commands. In particular do not persist quoted
+// message bodies, contact details, attachments or Telegram profile metadata.
+function incoming(store, update) {
+  const id = update.update_id;
+  if (!Number.isSafeInteger(id) || id<0 || !Number.isSafeInteger(id+1)) throw Error('Invalid update ID');
+  const cb = update.callback_query;
+  const msg = cb ? cb.message : update.message;
+  const from = cb ? cb.from : msg?.from;
+  const user = resolveUser(store,msg,from);
+  if (!user || typeof (cb ? cb.data : msg.text) !== 'string') return {id};
+  const sender = {id:from.id};
+  const message = {chat:{id:msg.chat.id,type:'private'},message_id:msg.message_id};
+  if (cb) return {id,userId:user.userId,update:{
+    callback_query:{from:sender,message,id:cb.id,data:cb.data},
+  }};
+  message.from = sender;
+  message.text = msg.text;
+  if (msg.reply_to_message) message.reply_to_message = {message_id:msg.reply_to_message.message_id};
+  return {id,userId:user.userId,update:{message}};
+}
+
+export class UpdateProcessor {
+  constructor(store, commands, tg, botId) {
+    this.store = store;
+    this.commands = commands;
+    this.tg = tg;
+    this.botId = String(botId);
+    if (!/^[1-9]\d*$/.test(this.botId)) throw Error('Invalid bot ID');
+    this.repo = store.updates;
+    this.repo.start(this.botId);
+    this.running = new Map();
+    this.stopped = false;
+  }
+
+  get offset() { return this.repo.offset(this.botId); }
+
+  receive(updates) {
+    this.repo.accept(this.botId,updates.map(update=>incoming(this.store,update)),Date.now());
+  }
+
+  async process(row) {
+    const user = this.store.forUser(row.user_id);
+    if (!user) return this.repo.cancel(row);
+    if (row.state==='queued') {
+      try {
+        let applied = false;
+        await this.commands.handle(JSON.parse(row.payload),work=>{
+          const plan = this.repo.apply(row,work);
+          applied = !plan?.board;
+          return plan;
+        },this.botId);
+        // Ignored input, including stale callbacks, produced no reply.
+        if (!applied) this.repo.apply(row,()=>null);
+      } catch {
+        this.failure(row);
+      }
+      return;
+    }
+    let plan;
+    try { plan = JSON.parse(row.payload); }
+    catch { return this.repo.fail(row,'failed'); }
+    if (!plan?.items?.length) return this.repo.fail(row,'failed');
+    if (!this.repo.begin(row)) return;
+    const sending = {...row,state:'sending'};
+    let result;
+    try {
+      result = await sendReply(this.tg,user.userId,plan.items[0]);
+    } catch (error) {
+      return this.failure(sending,error);
+    }
+    try {
+      confirmReply(plan,result);
+      await user.withDialog(user.userId,session=>this.repo.confirm(sending,plan,session));
+    } catch {
+      // Telegram already accepted the reply. A local write failure must
+      // never put that message back on the wire.
+      this.repo.fail(sending,'uncertain');
+    }
+  }
+
+  failure(row,error={}) {
+    if (error.uncertain) return this.repo.fail(row,'uncertain');
+    if (row.attempts>=2 || (error.status>=400 && error.status<500 && error.status!==429)) {
+      return this.repo.fail(row,'failed');
+    }
+    const seconds = Math.max(2 ** row.attempts, Number(error.retryAfter) || 0);
+    this.repo.retry(row,Date.now()+seconds*1000);
+  }
+
+  // At most one command or reply per chat at a time. Slow validation of a
+  // career board must not hold up getUpdates or other recipients.
+  pump() {
+    if (this.stopped || this.running.size>=8) return;
+    for (const row of this.repo.ready(this.botId,Date.now())) {
+      if (this.running.has(row.user_id)) continue;
+      const task = this.process(row)
+        .catch(()=>console.error('Ошибка журнала команд.'))
+        .finally(()=>this.running.delete(row.user_id));
+      this.running.set(row.user_id,task);
+      if (this.running.size>=8) break;
+    }
+  }
+
+  async stop() {
+    this.stopped = true;
+    await Promise.allSettled(this.running.values());
+  }
+}

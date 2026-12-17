@@ -15,6 +15,7 @@ import companies from "./idagent-companies.json" with { type: "json" };
 import { Telegram } from "./telegram.js";
 import { Engine } from "./engine.js";
 import { Commands } from "./commands.js";
+import { UpdateProcessor } from "./services/updates.js";
 import { sleep } from "./core.js";
 import build from "../package.json" with { type: "json" };
 const token = process.env.TELEGRAM_BOT_TOKEN,
@@ -105,7 +106,8 @@ process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 try {
   if ((await tg.call("getWebhookInfo")).url) throw Error("WEBHOOK_EXISTS");
-  await tg.call("getMe");
+  const bot = await tg.call("getMe");
+  const processor = new UpdateProcessor(store, commands, tg, bot.id);
   const commonCommands = [
     { command: "menu", description: "Настройки и поиски" },
     { command: "find", description: "Найти вакансии" },
@@ -140,18 +142,22 @@ try {
     }
     engine.deliver().catch(() => console.error("Ошибка доставки вакансий."));
   }, 15000);
+  const runCommands = () => {
+    if (stopped) return;
+    try { processor.pump(); }
+    catch { console.error("Ошибка чтения журнала команд."); }
+  };
+  const commandTimer = setInterval(runCommands, 250);
+  runCommands();
   while (!stopped) {
     try {
       const updates = await tg.call("getUpdates", {
-        offset: store.botConfig().offset,
+        offset: processor.offset,
         timeout: 25,
         allowed_updates: ["message", "callback_query"],
       });
-      for (const update of updates) {
-        if (stopped) break;
-        await commands.handle(update);
-        store.patchBot({ offset: update.update_id + 1 });
-      }
+      processor.receive(updates);
+      runCommands();
     } catch (e) {
       if (stopped) break;
       console.error(
@@ -163,6 +169,8 @@ try {
     }
   }
   clearInterval(timer);
+  clearInterval(commandTimer);
+  await processor.stop();
   await engine.stop();
   store.close();
   await tg.send(store.userId, "БОТ ВЫКЛЮЧЕН 😒").catch(console.error);

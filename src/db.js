@@ -128,6 +128,7 @@ export class Store extends UserStore {
   close() { this.#repos.close(); }
 
   botConfig() { return this.#repos.settings.botConfig(); }
+  get updates() { return this.#repos.updates; }
   patchBot(changes) { this.#repos.settings.patchBot(changes); }
   installCompanySources(companies) {
     this.#repos.transaction(() => this.#repos.sources.installCompanySources(companies));

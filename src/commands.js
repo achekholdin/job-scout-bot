@@ -1,3 +1,4 @@
+import { Replies, confirmReply, sendReply } from './services/replies.js';
 import { dialogAction, dialogKeyboard } from './services/dialogs.js';
 import { resolveUser, permitted, manageAccess } from './services/access.js';
 import { defaultSearch, list, evaluate, matches } from './core.js';
@@ -97,7 +98,7 @@ const choiceFields = {
 };
 const button = (text, callback_data) => ({text,callback_data});
 const keyboard = (...rows) => ({inline_keyboard:rows});
-function notificationPanel(user,tg) {
+function notificationPanel(user,replies) {
   const c=user.config();
   const enabled=user.deliveryEnabled && !c.paused;
   const mode=c.deliveryMode==='daily'?'подборка с 09:00':'сразу';
@@ -110,7 +111,7 @@ function notificationPanel(user,tg) {
   if(c.nextDelivery>Date.now()) lines.push('Доставка временно отложена. Бот повторит попытку автоматически.');
   const uncertain=user.uncertainCount();
   if(uncertain) lines.push(`Отправка не подтверждена: ${uncertain}. Проверьте /find. Автоповтор отключён, чтобы избежать дублей.`);
-  return tg.send(user.userId,lines.join('\n'),keyboard(
+  return replies.send(lines.join('\n'),keyboard(
     [button('Сразу','delivery instant'),button('Ежедневно','delivery daily')],
     [enabled?button('Пауза','pause'):button('Включить','resume'),button('Меню','menu')]
   ));
@@ -172,33 +173,95 @@ export function setField(s,field,value) {
 export class Commands {
   constructor(store,tg,engine) { Object.assign(this,{store,tg,engine}); }
 
-  async handle(update) {
+  async commandText(msg,cb,session) {
+    let text=msg.text;
+    if(cb) {
+      let action=cb.data;
+      // Reject legacy editor buttons as well as obsolete versions of a live message.
+      if(/^(dialog|filter|remove|draft)(?:\s|@|$)/i.test(action)) {
+        action=dialogAction(session.state,action,msg.message_id);
+      }
+      const answer={callback_query_id:cb.id};
+      if(!action) answer.text='Эта кнопка устарела. Откройте /filters или /add.';
+      try {
+        await this.tg.call('answerCallbackQuery',answer);
+      } catch {
+        // An acknowledgement is advisory. It must not block a valid action.
+      }
+      if(!action) return;
+      text='/'+action;
+    }
+    return text;
+  }
+
+  async handle(update, commit, botId) {
     const cb=update.callback_query, msg=cb ? cb.message : update.message, from=cb ? cb.from : msg?.from;
     const store=resolveUser(this.store,msg,from);
     if(!store) return;
     const engine=store.role==='owner' ? this.engine : undefined;
-    return store.withDialog(String(msg.chat.id), session =>
-      new Conversation({store,tg:this.tg,engine},session).handle(msg,cb));
+    return store.withDialog(store.userId, async session => {
+      const text=await this.commandText(msg,cb,session);
+      if(!store.active || !text) return;
+      const run=validation=>{
+        const plan=new Replies();
+        // Preflight of a board URL must not consume the user's prompt.
+        const dialog={
+          state:session.state,
+          clear(){ this.state=null; plan.clear=true; },
+          save(state){ plan.dialog=state; },
+          finishDraft:search=>session.finishDraft(search),
+        };
+        const conversation=new Conversation({store,replies:plan,engine,botId},dialog);
+        const result=conversation.handle({...msg,text},cb,validation);
+        if(result?.board) return result;
+        if(plan.clear) session.clear();
+        return plan;
+      };
+      // Only synchronous work runs inside the journal transaction.
+      const apply=commit || (work=>work());
+      let plan=apply(()=>run());
+      if(plan?.board) {
+        let validation;
+        try { validation={result:await engine.collector(plan.board)}; }
+        catch (error) { validation={error}; }
+        if(!store.active) return;
+        plan=apply(()=>run(validation));
+      }
+      if(!plan) return;
+      if(plan.scan) this.startScan(engine,store.userId);
+      if(commit) return;
+      while(plan.items.length && store.active) {
+        confirmReply(plan,await sendReply(this.tg,store.userId,plan.items[0]));
+      }
+      if(plan.dialog && store.active) session.save(plan.dialog);
+    });
+  }
+
+  startScan(engine,userId) {
+    engine.scan({manual:true})
+      .then(result=>this.tg.send(userId,result))
+      .catch(()=>console.error('Ручная проверка не удалась'))
+      .finally(()=>engine.deliver().catch(()=>{}));
   }
 }
 
 // One handler per accepted update. Only the current prompt survives in SQLite.
 class Conversation {
-  constructor({store,tg,engine},session) {
-    Object.assign(this,{store,tg,engine,session});
+  constructor({store,replies,engine,botId},session) {
+    Object.assign(this,{store,replies,engine,botId,session});
   }
 
   get draft() { return this.session.state?.draft; }
   get filterInput() { return this.session.state?.filterInput; }
 
-  async showControls(text, keyboard) {
+  showControls(text, keyboard) {
     const {markup,controls}=dialogKeyboard(keyboard);
-    const message=await this.tg.send(this.store.userId,text,markup);
+    const message=this.replies.send(text,markup);
     this.session.save({controls,controlsId:message.message_id});
     return message;
   }
 
-  async showDraft(note='', edit=false, draft=this.draft) {
+  showDraft(note='', edit=false, draft=this.draft) {
     const {step,search}=draft;
     if(edit) note=draft.note;
     const action=(title,value)=>button(title,`draft ${value}`);
@@ -233,16 +296,16 @@ class Conversation {
     const text=note?`${note}\n\n${prompt}`:prompt;
     const {markup,controls}=dialogKeyboard(keyboard(...rows));
     if(edit) {
-      await this.tg.call('editMessageText',{chat_id:this.store.userId,message_id:draft.messageId,text,reply_markup:markup});
+      this.replies.edit(draft.messageId,text,markup);
     } else {
-      const message=await this.tg.send(this.store.userId,text,markup);
+      const message=this.replies.send(text,markup);
       draft.messageId=message.message_id;
       draft.note=note;
     }
     this.session.save({draft,controls,controlsId:draft.messageId});
   }
 
-  async draftText(text) {
+  draftText(text) {
     const {step,search}=this.draft;
     try {
       if(step==='name') {
@@ -261,7 +324,7 @@ class Conversation {
     }
   }
 
-  async draftAction(action,messageId) {
+  draftAction(action,messageId) {
     const draft=this.draft;
     if(!draft||draft.messageId!==messageId) return;
     if(action==='cancel') {
@@ -309,7 +372,7 @@ class Conversation {
       else if(action==='worldwide') search[step]=['worldwide'];
       else search[step]=[...selected.filter(value=>value!=='worldwide'),action];
       try {
-        await this.showDraft('',true);
+        this.showDraft('',true);
       } catch(e) {
         search[step]=selected;
         throw e;
@@ -326,7 +389,7 @@ class Conversation {
     ));
   }
 
-  async showFilter(search, confirmation='') {
+  showFilter(search, confirmation='') {
     const fields=[...Object.entries(textFields),...Object.entries(choiceFields)];
     const summary=fields.map(([field,{label}])=>{
       const value=String(filterValue(search,field)??'Не задано');
@@ -347,7 +410,7 @@ class Conversation {
     ));
   }
 
-  async editFilter(args) {
+  editFilter(args) {
     const [id,field,value,...extra]=args.split(/\s+/);
     const search=this.store.get('searches',id);
     if(!search) return this.showFilters();
@@ -372,12 +435,12 @@ class Conversation {
       const reset=dialogKeyboard(keyboard(
         [button('Сбросить',`filter ${id} ${field} ${clear}`),backToSearch(id)]
       ));
-      const message=await this.tg.send(this.store.userId,'Можно сбросить значение или ввести новое ниже.',reset.markup);
+      const message=this.replies.send('Можно сбросить значение или ввести новое ниже.',reset.markup);
       controls=reset.controls;
       controlsId=message.message_id;
     }
     const current=String(filterValue(search,field)??'Не задано').slice(0,500);
-    const prompt=await this.tg.send(this.store.userId,`${label}\nСейчас: ${current}\n\nОтветьте на это сообщение. Пример: ${example}\nОтмена: /cancel`,{
+    const prompt=this.replies.send(`${label}\nСейчас: ${current}\n\nОтветьте на это сообщение. Пример: ${example}\nОтмена: /cancel`,{
       force_reply:true,
       input_field_placeholder:example
     });
@@ -390,33 +453,16 @@ class Conversation {
     return this.showFilter(search,'Изменение сохранено.\n\n');
   }
 
-  async handle(msg,cb) {
+  handle(msg,cb,validation) {
     let text=msg.text;
-    if(cb) {
-      let action=cb.data;
-      // Reject legacy editor buttons as well as obsolete versions of a live message.
-      if(/^(dialog|filter|remove|draft)(?:\s|@|$)/i.test(action)) {
-        action=dialogAction(this.session.state,action,msg.message_id);
-      }
-      const answer={callback_query_id:cb.id};
-      if(!action) answer.text='Эта кнопка устарела. Откройте /filters или /add.';
-      try {
-        await this.tg.call('answerCallbackQuery',answer);
-      } catch (error) {
-        // An expired Telegram callback cannot be acknowledged again on retry.
-        if (error.message !== 'Telegram API 400') throw error;
-      }
-      if(!action || !this.store.active) return;
-      text='/'+action;
-    }
     if(!text) return;
-    if(text.length>6500) return this.tg.send(this.store.userId,'Сообщение слишком длинное. Максимум 6500 символов.');
+    if(text.length>6500) return this.replies.send('Сообщение слишком длинное. Максимум 6500 символов.');
     const reply=msg.reply_to_message?.message_id;
     const boardPrompt=this.session.state?.boardPrompt;
     if(boardPrompt) {
       if(!text.startsWith('/')) {
         if(reply!==boardPrompt || !/^https:\/\//i.test(text.trim())) {
-          return this.tg.send(this.store.userId,'Ответьте ссылкой на запрос бота или отправьте /cancel.');
+          return this.replies.send('Ответьте ссылкой на запрос бота или отправьте /cancel.');
         }
         text='/source '+text.trim();
       }
@@ -424,14 +470,14 @@ class Conversation {
     }
     if(this.draft&&!text.startsWith('/')) {
       if(reply && reply!==this.draft.messageId) {
-        return this.tg.send(this.store.userId,'Ответьте на последний вопрос мастера или отправьте /cancel.');
+        return this.replies.send('Ответьте на последний вопрос мастера или отправьте /cancel.');
       }
       return this.draftText(text);
     }
     if(this.filterInput&&!text.startsWith('/')) {
       const {id,field,messageId}=this.filterInput;
       if(!messageId||reply!==messageId) {
-        return this.tg.send(this.store.userId,'Ответьте на последнее сообщение с запросом значения или отправьте /cancel.');
+        return this.replies.send('Ответьте на последнее сообщение с запросом значения или отправьте /cancel.');
       }
       const search=this.store.get('searches',id);
       if(!search) {this.session.clear();return this.showFilters();}
@@ -440,15 +486,15 @@ class Conversation {
         if(!value) throw Error('Введите значение.');
         setField(search,field,value);
       }catch(e) {
-        return this.tg.send(this.store.userId,`${e.message}\nОтветьте ещё раз на исходный запрос или отправьте /cancel.`);
+        return this.replies.send(`${e.message}\nОтветьте ещё раз на исходный запрос или отправьте /cancel.`);
       }
       return this.saveFilter(search);
     }
     const m=text.match(/^\/(\w+)(?:@\w+)?(?:\s+([\s\S]*))?$/);
-    if(!m) return this.tg.send(this.store.userId,'Используйте /menu или /help.');
+    if(!m) return this.replies.send('Используйте /menu или /help.');
     let cmd=m[1].toLowerCase(), args=(m[2]||'').trim(),out='';
     if(!permitted(this.store.role,cmd,Boolean(cb))) {
-      return this.tg.send(this.store.userId,'Команда недоступна. Список доступных команд — /help.');
+      return this.replies.send('Команда недоступна. Список доступных команд — /help.');
     }
     const owner=this.store.role==='owner';
     try {
@@ -458,19 +504,19 @@ class Conversation {
       if(cmd==='find'&&!args) {
         const searches=this.store.all('searches').filter(s=>s.enabled);
         if(!searches.length) return this.showFilters('Включите или добавьте поиск.\n\n');
-        if(searches.length>1) return this.tg.send(this.store.userId,'Выберите поиск',keyboard(...searches.map(s=>[button(s.name,`find ${s.id}`)])));
+        if(searches.length>1) return this.replies.send('Выберите поиск',keyboard(...searches.map(s=>[button(s.name,`find ${s.id}`)])));
         args=String(searches[0].id);
       }
       if(cmd==='addcompany') {
-        const prompt=await this.tg.send(this.store.userId,'Пришлите ссылку на доску Ashby, Greenhouse, Lever или SmartRecruiters в ответ на это сообщение.',{force_reply:true});
+        const prompt=this.replies.send('Пришлите ссылку на доску Ashby, Greenhouse, Lever или SmartRecruiters в ответ на это сообщение.',{force_reply:true});
         this.session.save({boardPrompt:prompt.message_id});
         return;
       }
-      if(['start','menu'].includes(cmd)) return this.tg.send(this.store.userId,
+      if(['start','menu'].includes(cmd)) return this.replies.send(
         owner?'Job Scout · вакансии и отклики':memberIntro,owner?menu:memberMenu);
       if(cmd==='filters'||(cb&&cmd==='searches')) return this.showFilters();
-      if(cmd==='filter') return await this.editFilter(args);
-      if(cmd==='draft'&&cb) return await this.draftAction(args,msg.message_id);
+      if(cmd==='filter') return this.editFilter(args);
+      if(cmd==='draft'&&cb) return this.draftAction(args,msg.message_id);
       if(['allow','revoke','users'].includes(cmd)) out=manageAccess(this.store,cmd,args);
       else if(cmd==='help') out=owner?help:memberHelp;
       else if(cmd==='cancel'){
@@ -488,7 +534,7 @@ class Conversation {
         if(!args) {
           if(this.store.all('searches').length>=20) throw Error('Лимит: 20 поисков');
           const draft={step:'name',search:{...defaultSearch,name:'',keywords:[],regions:[],modes:[]}};
-          return await this.showDraft('',false,draft);
+          return this.showDraft('',false,draft);
         }
         else {const [name,words,...extra]=args.split('|').map(x=>x.trim());if(extra.length||!name||name.length>80||!list(words||'').length)throw Error('Формат: /add QA Sofia | QA Engineer, Manual QA');if(this.store.all('searches').length>=20)throw Error('Лимит: 20 поисков');const id=this.store.add('searches',{...defaultSearch,name,keywords:list(words)});out=`Создан поиск ${id}. Фильтры: /set ${id} locations Sofia, София\nОн действует на впервые обнаруженные вакансии. Старые: /preview ${id}`;}
       } else if(cmd==='set') {
@@ -523,7 +569,7 @@ class Conversation {
             const source=this.store.get('sources',arg),pages=Number(region);
             if(source?.type!=='adzuna'||rest.length||!Number.isInteger(pages)||pages<1||pages>5) throw Error('/source pages ID 1–5 для Adzuna');
             this.store.put('sources',source.id,{...source,pages,cursor:null});
-            return this.tg.send(this.store.userId,`Adzuna: до ${pages} страниц за проверку.`);
+            return this.replies.send(`Adzuna: до ${pages} страниц за проверку.`);
           }
           else if(type==='adzuna') {
             const query=[region,...rest].join(' ').trim();
@@ -534,7 +580,9 @@ class Conversation {
           else throw Error('Типы: devbg, email, greenhouse, lever, ashby, smartrecruiters, adzuna, html');
           if(this.store.all('sources').filter(source=>!source.catalog).length>=100)throw Error('Лимит: 100 пользовательских источников');
           if(this.store.all('sources').some(x=>x.type===s.type&&x.board===s.board&&x.region===s.region&&x.url===s.url&&x.market===s.market&&x.query===s.query))throw Error('Такой источник уже добавлен');
-          const result=byUrl?await this.engine.collector(s):null;
+          if(byUrl && !validation) return {board:s};
+          if(validation?.error) throw validation.error;
+          const result=validation?.result;
           const id=this.store.add('sources',s);
           out=`Источник ${id} добавлен. Проверка: /scan`;
           if(result) {
@@ -545,7 +593,7 @@ class Conversation {
       } else if(cmd==='interval') {const n=Number(args);if(!Number.isInteger(n)||n<30||n>1440)throw Error('Интервал: целое число от 30 до 1440 минут');this.store.patchBot({interval:n,nextScan:Date.now()+n*60000});out=`Интервал: ${n} минут.`;}
       else if(cmd==='quiet') {if(args!=='off'&&!/^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/.test(args))throw Error('Формат: /quiet 22:00-08:00 или /quiet off');if(args!=='off'&&args.slice(0,5)===args.slice(6))throw Error('Начало и конец должны отличаться');this.store.patch({quiet:args});out='Тихие часы сохранены. Проверки продолжаются, уведомления ждут в очереди.';}
       else if(cmd==='timezone') {try{new Intl.DateTimeFormat('en',{timeZone:args}).format();}catch{throw Error('Нужен IANA timezone, например Europe/Sofia');}this.store.patch({timezone:args});out='Часовой пояс сохранён.';}
-      else if(cmd==='notifications') return notificationPanel(this.store,this.tg);
+      else if(cmd==='notifications') return notificationPanel(this.store,this.replies);
       else if(cmd==='delivery') {
         if(!['instant','daily'].includes(args)) throw Error('/delivery instant или /delivery daily');
         const seeded=this.store.configureDelivery({deliveryMode:args});
@@ -591,7 +639,7 @@ class Conversation {
         const next=hasMore&&page<10000?`\n\nДальше: /${route} ${id} ${page+1}${query?' '+query:''}`:'';
         const last=owner && Math.max(0,...this.store.all('sources').filter(s=>s.enabled).map(s=>s.lastSuccess||0));
         const checked=last?'\nПоследнее обновление источника: '+new Intl.DateTimeFormat('ru',{dateStyle:'short',timeStyle:'short',timeZone:this.store.config().timezone}).format(last):'';
-        return this.tg.send(this.store.userId,`${search.name}${partial?' · неполные данные':''} · страница ${page}${checked}\n\n${lines.join('\n\n')||'Совпадений на этой странице нет.'}${next}`,keyboard(...rows));
+        return this.replies.send(`${search.name}${partial?' · неполные данные':''} · страница ${page}${checked}\n\n${lines.join('\n\n')||'Совпадений на этой странице нет.'}${next}`,keyboard(...rows));
       }
       else if(cmd==='job'&&cb) {
         const [state,id,searchId]=args.split(' ');
@@ -601,19 +649,19 @@ class Conversation {
           const search=searchId&&this.store.get('searches',searchId);
           const why=search?evaluate(job,{...search,enabled:true}):null;
           const currentMatch=why&&why.kind!=='excluded';
-          return this.tg.send(this.store.userId,jobMessage(job,currentMatch?[search.name]:[],why&&!currentMatch?'Условия фильтра изменились.':why?.reasons.join(' · ')),jobActions(job));
+          return this.replies.send(jobMessage(job,currentMatch?[search.name]:[],why&&!currentMatch?'Условия фильтра изменились.':why?.reasons.join(' · ')),jobActions(job));
         }
         const labels={saved:'Вакансия сохранена. /saved',applied:'Отклик отмечен. /applied',hidden:'Вакансия скрыта из поиска.',unhide:'Вакансия восстановлена.'};
         if(!Object.hasOwn(labels,state)||!this.store.setJobAction(id,state)) throw Error('Вакансия не найдена');
         out=labels[state];
-        if(state==='hidden') return this.tg.send(this.store.userId,out,keyboard(
+        if(state==='hidden') return this.replies.send(out,keyboard(
           [button('Другая роль',`feedback role ${id}`),button('Страна',`feedback country ${id}`),button('Формат',`feedback mode ${id}`)],
           [button('Отменить скрытие',`job unhide ${id}`)]));
       }
       else if(cmd==='feedback'&&cb) {
         const [reason,id]=args.split(' ');
         if(!this.store.hideReason(id,reason)) throw Error('Эта вакансия уже восстановлена.');
-        return this.tg.send(this.store.userId,'Причина сохранена.',keyboard([button('Отменить скрытие',`job unhide ${id}`)]));
+        return this.replies.send('Причина сохранена.',keyboard([button('Отменить скрытие',`job unhide ${id}`)]));
       }
       else if(['saved','applied'].includes(cmd)) {
         const page=Number(args||1);
@@ -622,11 +670,15 @@ class Conversation {
         const rows=jobs.map(job=>[button(job.title.slice(0,50),`job show ${job.id}`)]);
         if(page>1) rows.push([button('Назад',`${cmd} ${page-1}`)]);
         if(jobs.length===5&&this.store.trackedJobs(cmd,page+1,5).length) rows.push([button('Дальше',`${cmd} ${page+1}`)]);
-        return this.tg.send(this.store.userId,jobs.map(job=>`${job.title}${job.active===false?' (закрыта)':''}\n${job.applyUrl||job.url}`).join('\n\n')||'Список пока пуст.',rows.length?keyboard(...rows):undefined);
+        return this.replies.send(jobs.map(job=>`${job.title}${job.active===false?' (закрыта)':''}\n${job.applyUrl||job.url}`).join('\n\n')||'Список пока пуст.',rows.length?keyboard(...rows):undefined);
       }
       else if(cmd==='status') {
         const c=this.store.config(), stat=this.store.stats();
         out=`Job Scout ${build.version}\nПауза: ${c.paused}; проверка: ${this.engine.busy?'идёт':'ожидает'}\nИнтервал: ${this.store.botConfig().interval} мин; пояс: ${c.timezone}\nТихие часы: ${c.quiet}; ИИ: ${c.ai}\nВ базе: ${stat.jobs}; в очереди: ${stat.pending}\n`;
+        if(this.botId) {
+          const counts=this.store.updates.counts(this.botId);
+          out+=`Журнал команд • ошибок: ${counts.failed||0}, неподтверждённых ответов: ${counts.uncertain||0}\n`;
+        }
         out+=sourcePage(this.store,args,cmd,s=>`\n${s.id}. ${s.name} [${s.enabled?'on':'off'}]\nПоследний успех: ${s.lastSuccess?new Date(s.lastSuccess).toISOString():'ещё не было'}; вакансий: ${s.lastCount??'—'}; новых: ${s.lastAdded??'—'}; в очередь: ${s.lastQueued??'—'}${s.error?'\nОшибка: '+s.error:''}${s.nextTry>Date.now()?'\nПовтор не раньше: '+new Date(s.nextTry).toISOString():''}${s.warning?'\nПредупреждение: '+s.warning:''}`);
       } else if(cmd==='coverage') {
         out=sourcePage(this.store,args,cmd,s=>{
@@ -637,17 +689,17 @@ class Conversation {
         if(this.engine.busy) out='Поиск уже в процессе, ожидайте результат';
         else if(!this.engine.hasActiveSearches({manual:true})) out='Нет активных фильтров. Добавьте или включите поиск.';
         else {
-          const scan=this.engine.scan({manual:true});
-          const notice=this.tg.send(this.store.userId,'Запускаю проверку. Результат будет отдельным сообщением.');
-          Promise.all([notice,scan])
-            .then(([,result])=>this.tg.send(this.store.userId,result))
-            .catch(()=>console.error('Ручная проверка: ошибка'))
-            .finally(()=>this.engine.deliver().catch(()=>{}));
+          this.replies.scan=true;
+          this.replies.send('Запускаю проверку. Результат будет отдельным сообщением.');
           return;
         }
       } else out='Неизвестная команда. /help';
-    }catch(e){out=e.message;}
+    } catch(e) {
+      // Storage failures must roll back the command and its reply together.
+      if(this.botId && e.code?.startsWith('ERR_SQLITE')) throw e;
+      out=e.message;
+    }
     // Split long status/search lists at line boundaries rather than silently truncate.
-    for(let start=0;start<out.length;start+=3800) await this.tg.send(this.store.userId,out.slice(start,start+3800));
+    for(let start=0;start<out.length;start+=3800) this.replies.send(out.slice(start,start+3800));
   }
 }

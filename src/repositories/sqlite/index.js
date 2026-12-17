@@ -7,18 +7,21 @@ import { createJobRepository } from './jobs.js';
 import { createNotificationRepository } from './notifications.js';
 import { createSessionRepository } from './sessions.js';
 import { createUserRepository } from './users.js';
+import { createUpdateRepository } from './updates.js';
 
 // All repositories in a transaction share this connection. No I/O awaits
 // or network calls belong inside a synchronous SQLite transaction.
 function transaction(db, work) {
-  db.exec('BEGIN IMMEDIATE');
+  // A journal entry can wrap an existing operation such as finishDraft.
+  const nested = db.isTransaction;
+  db.exec(nested ? 'SAVEPOINT operation' : 'BEGIN IMMEDIATE');
   try {
     const result = work();
     if (typeof result?.then === 'function') throw new TypeError('Expected synchronous transaction');
-    db.exec('COMMIT');
+    db.exec(nested ? 'RELEASE operation' : 'COMMIT');
     return result;
   } catch (error) {
-    if (db.isTransaction) db.exec('ROLLBACK');
+    if (db.isTransaction) db.exec(nested ? 'ROLLBACK TO operation; RELEASE operation' : 'ROLLBACK');
     throw error;
   }
 }
@@ -45,8 +48,10 @@ export function openSqliteRepositories(path, {owner: userId, timezone, confirmOw
       transaction: work => transaction(db, work),
     });
     const users = createUserRepository(db, userId, timezone);
+    const root = personal(userId);
     return {
-      ...personal(userId),
+      ...root,
+      updates: createUpdateRepository(db, root),
       backupPath,
       users,
       member: id => users.active(id) ? personal(id) : null,
