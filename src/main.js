@@ -112,6 +112,7 @@ try {
     { command: "saved", description: "Сохранённые" },
     { command: "applied", description: "Мои отклики" },
     { command: "filters", description: "Настроить фильтры" },
+    { command: "notifications", description: "Мои уведомления" },
     { command: "help", description: "Все команды" },
   ];
   await tg.call("setMyCommands", { commands: commonCommands });
@@ -130,10 +131,8 @@ try {
   console.log(`Job Scout Bot ${build.version} запущен. Для остановки Ctrl+C.`);
   const timer = setInterval(() => {
     if (stopped) return;
-    const c = store.config();
     if (
       !engine.busy &&
-      !c.paused &&
       Date.now() >= store.botConfig().nextScan &&
       engine.hasActiveSearches()
     ) {
@@ -164,7 +163,7 @@ try {
     }
   }
   clearInterval(timer);
-  // Exit promptly after stopping polling; SQLite commits are synchronous and atomic.
+  await engine.stop();
   store.close();
   await tg.send(store.userId, "БОТ ВЫКЛЮЧЕН 😒").catch(console.error);
   process.exit(0);

@@ -68,7 +68,29 @@ export function removeSource({sources, jobs, transaction}, id) {
   });
 }
 
-export function ingest({sources, jobs, notifications, transaction}, items, source, searches, complete) {
+function enqueue(queue, job, previous, initialized) {
+  const {notifications, searches} = queue;
+  if (!searches.length || notifications.has(job.id)) return;
+  const hits = searches.filter(search => matches(job, search)
+    && (!previous || previous.active === false || !matches(previous, search)));
+  if (!hits.length) return;
+  const send = initialized || queue.queued < 10;
+  if (notifications.add(job.id, hits.map(({id,name}) => ({id,name})), send) && send) queue.queued++;
+}
+
+export function seedDelivery({jobs, searches, notifications, enabledSourceIds}) {
+  const enabled = enabledSourceIds();
+  const queue = {notifications, searches:searches.all().filter(s => s.enabled), queued:0};
+  if (!queue.searches.length || !enabled.size) return 0;
+  for (const job of jobs.starterJobs()) {
+    if (job.active === false || !enabled.has(job.sourceId)) continue;
+    enqueue(queue, job, null, false);
+    if (queue.queued >= 10) break;
+  }
+  return queue.queued;
+}
+
+export function ingest({sources, jobs, notifications, transaction}, items, source, searches, complete, members = []) {
   return transaction(() => {
     const current = sources.get(source.id);
     if (!current || current.id !== source.id) throw Error('Unknown source subscription');
@@ -85,19 +107,21 @@ export function ingest({sources, jobs, notifications, transaction}, items, sourc
       }
     }
 
-    let added = 0, queued = 0;
+    const queues = [{notifications, searches, queued:0}];
+    if (!current.private) {
+      for (const member of members) queues.push({...member, queued:0});
+    }
+    let added = 0;
     for (const id of affected) {
       const {job, previous} = refreshJob(jobs, id, enabled, seenAt);
       if (!job) continue;
       if (!previous) added++;
-      if (!seen.has(id) || notifications.has(id)) continue;
-      const hits = searches.filter(search => matches(job, search)
-        && (!previous || previous.active === false || !matches(previous, search)));
-      if (!hits.length) continue;
-      const send = source.initialized || queued < 10;
-      if (notifications.add(id, hits.map(search => search.name), send) && send) queued++;
+      if (seen.has(id)) {
+        for (const queue of queues) enqueue(queue, job, previous, current.initialized);
+      }
     }
 
+    const queued = queues.reduce((sum, queue) => sum + queue.queued, 0);
     sources.put(source.id, {...source, initialized: true, lastAdded: added, lastQueued: queued});
     const missing = items.filter(item => !item.mode || item.mode === 'unknown').length;
     sources.recordScan(source.id, items.length, added, queued, missing, '');

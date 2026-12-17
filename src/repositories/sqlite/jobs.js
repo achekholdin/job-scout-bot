@@ -68,6 +68,12 @@ export function createJobRepository(db, userId) {
         text.add.run(job.id, job.title, job.company || '', job.description || '');
       }
     },
+    *starterJobs() {
+      const candidates = db.prepare(`SELECT j.data FROM jobs j WHERE j.owner_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM job_marks WHERE user_id=? AND job_id=j.id AND state IN ('hidden','applied'))
+        ORDER BY j.first_seen DESC,j.id`);
+      for (const row of candidates.iterate(userId)) yield readData(row);
+    },
     *visible(query) {
       const terms = query.match(/[\p{L}\p{N}]+/gu)?.slice(0, 12) || [];
       const select = 'SELECT j.data FROM jobs j';

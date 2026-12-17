@@ -1,5 +1,6 @@
 import { openSqliteRepositories } from './repositories/sqlite/index.js';
-import { catalog, ingest, removeSource } from './services/catalog.js';
+import { withDeliveryLease } from './services/delivery-lease.js';
+import { catalog, ingest, removeSource, seedDelivery } from './services/catalog.js';
 import { createDialogs } from './services/dialogs.js';
 
 // Commands only receive the interface for their authenticated role.
@@ -60,6 +61,35 @@ class UserStore {
   setJobAction(id, state) { return this.#scope.jobs.setAction(id, state); }
   hideReason(id, reason) { return this.#scope.jobs.hideReason(id, reason); }
   trackedJobs(state, page, size) { return this.#scope.jobs.tracked(state, page, size); }
+  configureDelivery(changes) {
+    const repos = this.#scope;
+    return repos.transaction(() => {
+      const first = this.role === 'member' && !this.config().deliveryEnabled;
+      this.patch({...changes, deliveryEnabled:true, paused:false, deliveryError:null});
+      return first ? seedDelivery(repos) : 0;
+    });
+  }
+
+  static matchingQueue(user) {
+    return {notifications:user.#scope.notifications, searches:user.all('searches').filter(s=>s.enabled)};
+  }
+  get deliveryEnabled() { return this.role === 'owner' || this.config().deliveryEnabled === true; }
+  withDelivery(work) { return withDeliveryLease(this.#scope, this.#active, work); }
+  hasDeliveryWork() { return this.#scope.notifications.hasWork(); }
+  lastNotice() { return this.#scope.notifications.lastRow(); }
+  uncertainCount() { return this.#scope.notifications.countUncertain(); }
+  pending(through) { return this.#scope.notifications.pending(through); }
+  delivered(id) { this.#scope.notifications.delivered(id); }
+  suppress(id) { this.#scope.notifications.suppress(id); }
+  deliveredDigest(ids, day) {
+    this.#scope.transaction(() => {
+      for (const id of ids) this.delivered(id);
+      this.patch({lastDigest: day});
+    });
+  }
+  stats() {
+    return {jobs: this.#scope.jobs.count(), pending: this.#scope.notifications.countPending()};
+  }
 }
 
 export class Store extends UserStore {
@@ -119,19 +149,24 @@ export class Store extends UserStore {
   week(id) { return this.#repos.sources.week(id); }
   canReadMailbox(id) { return this.#repos.sources.canReadMailbox(id); }
 
+  recipients() {
+    const result = [this];
+    for (const {user_id, role} of this.users()) {
+      if (role !== 'member') continue;
+      const member = this.forUser(user_id);
+      if (member?.deliveryEnabled) result.push(member);
+    }
+    return result;
+  }
+
   ingest(items, source, searches, complete = false) {
-    return ingest(this.#repos, items, source, searches, complete);
-  }
-  pending() { return this.#repos.notifications.pending(); }
-  delivered(id) { this.#repos.notifications.delivered(id); }
-  suppress(id) { this.#repos.notifications.suppress(id); }
-  deliveredDigest(ids, day) {
-    this.#repos.transaction(() => {
-      for (const id of ids) this.delivered(id);
-      this.patch({lastDigest: day});
-    });
-  }
-  stats() {
-    return {jobs: this.#repos.jobs.count(), pending: this.#repos.notifications.countPending()};
+    const members = [];
+    if (!source.private) {
+      for (const user of this.recipients()) {
+        if (user === this || user.config().paused) continue;
+        members.push(UserStore.matchingQueue(user));
+      }
+    }
+    return ingest(this.#repos, items, source, searches, complete, members);
   }
 }

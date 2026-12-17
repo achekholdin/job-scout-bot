@@ -4,7 +4,7 @@ const memberCommands = new Set([
   'start', 'menu', 'help', 'version', 'cancel',
   'filters', 'filter', 'draft', 'searches', 'add', 'set', 'remove',
   'find', 'preview', 'incomplete', 'job', 'feedback', 'saved', 'applied',
-  'pause', 'resume', 'toggle', 'quiet', 'timezone', 'delivery',
+  'pause', 'resume', 'toggle', 'quiet', 'timezone', 'delivery', 'notifications',
 ]);
 
 export function resolveUser(store, message, sender) {

@@ -29,11 +29,18 @@ export function openSqliteRepositories(path, {owner: userId, timezone, confirmOw
     db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
     const backupPath = initialize(db, path, {owner: userId, timezone, confirmOwner});
     db.exec('PRAGMA journal_mode=WAL');
+    db.exec(`CREATE TABLE IF NOT EXISTS delivery_leases(
+      user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+      token TEXT NOT NULL, expires_at INTEGER NOT NULL
+    )`);
+    const sources = createSourceRepository(db, userId);
     const personal = id => ({
       userId: id,
       settings: createSettingsRepository(db, id),
       searches: createSearchRepository(db, id),
       jobs: createJobRepository(db, id),
+      notifications: createNotificationRepository(db, id),
+      enabledSourceIds: sources.enabledIds,
       sessions: createSessionRepository(db, id),
       transaction: work => transaction(db, work),
     });
@@ -43,8 +50,7 @@ export function openSqliteRepositories(path, {owner: userId, timezone, confirmOw
       backupPath,
       users,
       member: id => users.active(id) ? personal(id) : null,
-      sources: createSourceRepository(db, userId),
-      notifications: createNotificationRepository(db, userId),
+      sources,
       close: () => db.close(),
     };
   } catch (error) {

@@ -5,7 +5,7 @@ import { boards, boardFromUrl, validBoard, careerSite } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
 import { menu, memberMenu, jobActions, jobMessage } from './telegram.js';
-const memberIntro='Доступен ручной поиск по публичному каталогу. Автоматические уведомления для участников пока отключены.';
+const memberIntro='Поиск по публичному каталогу. Настройте свои фильтры и выберите режим через /notifications. При включении уведомлений ключевые слова могут передаваться сайтам работодателей для поиска.';
 const memberHelp=`${memberIntro}
 /menu — меню
 /find — найти вакансии
@@ -18,7 +18,11 @@ const memberHelp=`${memberIntro}
 /applied — мои отклики
 /cancel — отменить ввод
 /version — версия бота
-Настройки будущих уведомлений — /pause, /resume, /quiet, /timezone и /delivery.`;
+/notifications — очередь и выбор режима
+/delivery instant или /delivery daily — включить уведомления
+/pause и /resume — приостановить или включить
+/quiet 22:00-08:00 или /quiet off
+/timezone Europe/Sofia — часовой пояс`;
 export const help=`Команды (значения без угловых скобок):
 /menu — меню
 /allow ID — дать доступ к публичному каталогу (сбор почты приостановится)
@@ -48,6 +52,7 @@ export const help=`Команды (значения без угловых ско
 /timezone Europe/Sofia
 /pause /resume
 /delivery instant | daily — режим уведомлений
+/notifications — моя очередь и режим доставки
 /scan — проверить сейчас (с учётом backoff источников)
 /status [страница] — ошибки и очередь
 /version — версия бота
@@ -92,6 +97,24 @@ const choiceFields = {
 };
 const button = (text, callback_data) => ({text,callback_data});
 const keyboard = (...rows) => ({inline_keyboard:rows});
+function notificationPanel(user,tg) {
+  const c=user.config();
+  const enabled=user.deliveryEnabled && !c.paused;
+  const mode=c.deliveryMode==='daily'?'подборка с 09:00':'сразу';
+  const state=!user.deliveryEnabled?'выключены':c.paused?'на паузе':mode;
+  const lines=[`Уведомления: ${state}`,`Часовой пояс: ${c.timezone}`,`Тихие часы: ${c.quiet}`,
+    `В очереди: ${user.stats().pending}`];
+  if(!user.deliveryEnabled) lines.push('При включении — до 10 свежих совпадений, затем новые вакансии. Ключевые слова могут передаваться сайтам работодателей.');
+  if(c.deliveryError==='blocked') lines.push('Telegram отклонил отправку. Для возобновления используйте /resume.');
+  if(c.deliveryError==='rejected') lines.push('Telegram отклонил сообщение. Проверьте вакансии через /find.');
+  if(c.nextDelivery>Date.now()) lines.push('Доставка временно отложена. Бот повторит попытку автоматически.');
+  const uncertain=user.uncertainCount();
+  if(uncertain) lines.push(`Отправка не подтверждена: ${uncertain}. Проверьте /find. Автоповтор отключён, чтобы избежать дублей.`);
+  return tg.send(user.userId,lines.join('\n'),keyboard(
+    [button('Сразу','delivery instant'),button('Ежедневно','delivery daily')],
+    [enabled?button('Пауза','pause'):button('Включить','resume'),button('Меню','menu')]
+  ));
+}
 const backToSearch = id => button('К настройкам поиска', `filter ${id}`);
 const regions = {eu:'Европа',bulgaria:'Bulgaria',worldwide:'Любая страна',eea:'ЕС/ЕЭЗ'};
 const workModes = {remote:'Remote',hybrid:'Hybrid',onsite:'On-site'};
@@ -522,12 +545,23 @@ class Conversation {
       } else if(cmd==='interval') {const n=Number(args);if(!Number.isInteger(n)||n<30||n>1440)throw Error('Интервал: целое число от 30 до 1440 минут');this.store.patchBot({interval:n,nextScan:Date.now()+n*60000});out=`Интервал: ${n} минут.`;}
       else if(cmd==='quiet') {if(args!=='off'&&!/^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/.test(args))throw Error('Формат: /quiet 22:00-08:00 или /quiet off');if(args!=='off'&&args.slice(0,5)===args.slice(6))throw Error('Начало и конец должны отличаться');this.store.patch({quiet:args});out='Тихие часы сохранены. Проверки продолжаются, уведомления ждут в очереди.';}
       else if(cmd==='timezone') {try{new Intl.DateTimeFormat('en',{timeZone:args}).format();}catch{throw Error('Нужен IANA timezone, например Europe/Sofia');}this.store.patch({timezone:args});out='Часовой пояс сохранён.';}
+      else if(cmd==='notifications') return notificationPanel(this.store,this.tg);
       else if(cmd==='delivery') {
         if(!['instant','daily'].includes(args)) throw Error('/delivery instant или /delivery daily');
-        this.store.patch({deliveryMode:args});
-        out=args==='daily'?'Ежедневная подборка включена.':'Уведомления о вакансиях отправляются по мере поступления.';
+        const seeded=this.store.configureDelivery({deliveryMode:args});
+        out=args==='daily'?'Ежедневная подборка включена. Доставка с 09:00 по вашему времени.':'Уведомления о вакансиях отправляются по мере поступления.';
+        if(seeded) out+=` В очередь добавлено: ${seeded}.`;
       }
-      else if(['pause','resume','toggle'].includes(cmd)){const paused=cmd==='toggle'?!this.store.config().paused:cmd==='pause';this.store.patch({paused});out=paused?'Пауза: автоматические проверки и уведомления остановлены.':'Проверки и уведомления возобновлены.';}
+      else if(['pause','resume','toggle'].includes(cmd)) {
+        const paused=cmd==='toggle' ? this.store.deliveryEnabled && !this.store.config().paused : cmd==='pause';
+        if(paused) {
+          this.store.patch({paused:true});
+          out='Ваши уведомления приостановлены. Для возобновления — /resume.';
+        } else {
+          const seeded=this.store.configureDelivery({});
+          out='Ваши уведомления включены.'+(seeded?` В очередь добавлено: ${seeded}.`:'');
+        }
+      }
       else if(cmd==='profile') {if(!args||args.length>6000)throw Error('После /profile отправьте описание опыта (до 6000 символов), без телефона и адреса');this.store.patch({profile:args==='clear'?'':args});out='Профиль сохранён локально. /ai on включает оценку через Ollama.';}
       else if(cmd==='ai') {if(!['on','off'].includes(args))throw Error('/ai on или /ai off');this.store.patch({ai:args==='on'});out='ИИ '+args+'. Требуется Ollama на компьютере/сервере бота; /profile для опыта.';}
       else if(cmd==='version') out=`Job Scout ${build.version}`;
@@ -601,9 +635,9 @@ class Conversation {
         });
       } else if(cmd==='scan') {
         if(this.engine.busy) out='Поиск уже в процессе, ожидайте результат';
-        else if(!this.engine.hasActiveSearches()) out='Нет активных фильтров. Добавьте или включите поиск.';
+        else if(!this.engine.hasActiveSearches({manual:true})) out='Нет активных фильтров. Добавьте или включите поиск.';
         else {
-          const scan=this.engine.scan();
+          const scan=this.engine.scan({manual:true});
           const notice=this.tg.send(this.store.userId,'Запускаю проверку. Результат будет отдельным сообщением.');
           Promise.all([notice,scan])
             .then(([,result])=>this.tg.send(this.store.userId,result))
@@ -612,9 +646,6 @@ class Conversation {
           return;
         }
       } else out='Неизвестная команда. /help';
-      if(!owner && ['pause','resume','toggle','delivery','quiet','timezone'].includes(cmd)) {
-        out='Личные настройки сохранены. Автоматические уведомления для участников пока отключены.';
-      }
     }catch(e){out=e.message;}
     // Split long status/search lists at line boundaries rather than silently truncate.
     for(let start=0;start<out.length;start+=3800) await this.tg.send(this.store.userId,out.slice(start,start+3800));

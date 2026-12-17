@@ -6,9 +6,12 @@ export class Telegram {
     const timeout=AbortSignal.timeout(method==='getUpdates'?40000:20000);
     const signal=method==='getUpdates'?AbortSignal.any([timeout,this.pollController.signal]):timeout;
     try {r=await this.fetcher(`https://api.telegram.org/bot${this.token}/${method}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});}
-    catch {throw Error('Telegram: ошибка сети или таймаут');}
-    let body;try{body=await r.json();}catch{throw Error('Telegram: некорректный ответ');}
-    if(!body.ok) {const e=Error(`Telegram API ${body.error_code||r.status}`); e.retryAfter=body.parameters?.retry_after;throw e;}
+    catch {throw Object.assign(Error('Telegram: ошибка сети или таймаут'),{uncertain:true});}
+    let body;try{body=await r.json();}catch{throw Object.assign(Error('Telegram: некорректный ответ'),{uncertain:true});}
+    if(!body.ok) {
+      const status=body.error_code||r.status;
+      throw Object.assign(Error(`Telegram API ${status}`),{status,retryAfter:body.parameters?.retry_after});
+    }
     return body.result;
   }
   abortPolling() {this.pollController?.abort();}
@@ -21,6 +24,7 @@ const personalRows=[
 ];
 export const memberMenu={inline_keyboard:[
   ...personalRows,
+  [{text:'Уведомления',callback_data:'notifications'}],
   [{text:'Помощь',callback_data:'help'}]
 ]};
 export const menu={inline_keyboard:[

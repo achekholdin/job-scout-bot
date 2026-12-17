@@ -1,11 +1,9 @@
 import { collect } from './sources.js';
-import { matches,evaluate,quietNow,sleep } from './core.js';
-import { assess } from './ai.js';
-import { jobMessage,jobActions } from './telegram.js';
+import { Delivery } from './services/delivery.js';
 import { sourceHost } from './boards.js';
 
 export class Engine {
-  constructor(store,tg,collector=(source,searches)=>collect(source,undefined,undefined,searches,store.userId)) {
+  constructor(store,tg,collector=(source,searches)=>collect(source,undefined,undefined,searches,store.userId),wait) {
     this.store=store;
     this.tg=tg;
     this.collector=async (source,searches)=>{
@@ -15,14 +13,29 @@ export class Engine {
       return collector(source,searches);
     };
     this.busy=false;
-    this.sending=false;
+    this.delivery=new Delivery(store,tg,wait);
+    this.running=new Set();
+    this.stopped=false;
   }
-  hasActiveSearches() {
-    return this.store.all('searches').some(search=>search.enabled);
+  // The collector only needs role and keywords. Keep each profile, search
+  // name and other personal preferences out of the shared network request.
+  plan(source, {manual=false}={}) {
+    const users=source?.private ? [this.store] : this.store.recipients();
+    const searches=[];
+    for (const user of users) {
+      if (user.config().paused && !(manual && user===this.store)) continue;
+      for (const {enabled, keywords, role} of user.all('searches')) {
+        if (enabled) searches.push({enabled,keywords,role});
+      }
+    }
+    return searches;
   }
-  async scan() {
+  hasActiveSearches(options) {
+    return !this.stopped && this.plan(undefined,options).length>0;
+  }
+  async scan(options={}) {
     if(this.busy) return 'Проверка уже идёт.';
-    if(!this.hasActiveSearches()) return 'Нет активных фильтров. Добавьте или включите поиск.';
+    if(!this.hasActiveSearches(options)) return 'Нет активных фильтров. Добавьте или включите поиск.';
     this.busy=true;let total=0, errors=0, mailboxPaused=false;
     const paused = source => {
       if (source.type!=='email' || this.store.canReadMailbox(source.id)) return false;
@@ -39,17 +52,19 @@ export class Engine {
       }
       const hosts=byHost.values();
       const scanSource=async s=>{
-        if(!this.hasActiveSearches()||!this.store.get('sources',s.id)?.enabled||paused(s)) return;
+        if(this.stopped || !this.store.get('sources',s.id)?.enabled || paused(s)) return;
+        const plan=this.plan(s,options);
+        if(!plan.length) return;
         try {
-          const result=await this.collector(s,this.store.all('searches').filter(search=>search.enabled));
-          const searches=this.store.all('searches');
-          if(!searches.some(search=>search.enabled)) return;
+          const result=await this.collector(s,plan);
+          if(this.stopped || !this.plan(s,options).length) return;
+          const searches=this.store.config().paused && !options.manual ? [] : this.store.all('searches');
           const current=this.store.get('sources',s.id);
           if(!current?.enabled||paused(current)) return;
           const record={...current,...('cursor' in result?{cursor:result.cursor}:{}),failures:0,nextTry:0,lastSuccess:Date.now(),lastCount:result.jobs.length,error:'',warning:result.warning||''};
           total+=this.store.ingest(result.jobs,record,searches,result.complete).queued;
         }catch(e) {
-          if(!this.hasActiveSearches()) return;
+          if(this.stopped || !this.plan(s,options).length) return;
           const current=this.store.get('sources',s.id);if(!current?.enabled||paused(current)) return;
           errors++;
           const failures=(current.failures||0)+1;
@@ -62,92 +77,35 @@ export class Engine {
       await Promise.all(Array.from({length:Math.min(3,byHost.size)},async()=>{
         for(const sources of hosts) for(const source of sources) await scanSource(source);
       }));
+      if(this.stopped) return 'Проверка остановлена.';
       this.store.patchBot({nextScan:Date.now()+this.store.botConfig().interval*60000});
       const note=mailboxPaused?' Сбор почты IMAP приостановлен на время доступа участников.':'';
       return `Проверка завершена. Новых совпадений в очереди: ${total}. Ошибок источников: ${errors}. Подробности: /status${note}`;
     }finally{this.busy=false;}
   }
-  eligible(job) {
-    if(job.active===false||job.action==='hidden'||job.action==='applied'||!this.store.get('sources',job.sourceId)?.enabled) return [];
-    return this.store.all('searches').filter(search=>matches(job,search)).map(search=>search.name);
-  }
   async deliverDigest(config, now=new Date()) {
-    const day=new Intl.DateTimeFormat('sv-SE',{timeZone:config.timezone,dateStyle:'short'}).format(now);
-    const hour=new Intl.DateTimeFormat('en-GB',{timeZone:config.timezone,hour:'2-digit',hourCycle:'h23'}).format(now);
-    if(config.lastDigest===day||Number(hour)<9) return;
-    const jobs=[];
-    let text='Ежедневная подборка';
-    for(const job of this.store.pending()) {
-      if(!this.eligible(job).length) {
-        this.store.suppress(job.id);
-        continue;
-      }
-      const item=`\n\n${job.title.slice(0,125)}${job.source?.startsWith('Adzuna ')?' · Adzuna':''}\n${job.applyUrl||job.url}`;
-      if(text.length+item.length>3900&&jobs.length) break;
-      text+=item;
-      jobs.push(job);
-    }
-    if(!jobs.length) return;
-    await this.tg.send(this.store.userId,text);
-    this.store.deliveredDigest(jobs.map(job=>job.id),day);
+    if(config.deliveryMode==='daily') await this.delivery.run(this.store,()=>now);
   }
   async deliver() {
-    const config=this.store.config();
-    if(this.sending||config.paused||quietNow(config)||Date.now()<config.nextDelivery) return;
-    this.sending=true;
-    try {
-      // Source errors are announced at most once a day and respect quiet hours.
-      const failures=this.store.all('sources').filter(s=>s.enabled&&s.error);
-      const failed=failures.find(s=>!s.catalog&&Date.now()-(s.lastAlert||0)>86400000);
-      const companies=failures.filter(s=>s.catalog);
-      if(failed || companies.length && Date.now()-(config.lastCompanyAlert||0)>86400000) {
-        try {
-          if(failed) {
-            await this.tg.send(this.store.userId,`⚠️ Источник ${failed.name}: ${failed.error}\nЭто ошибка проверки, а не отсутствие вакансий. Подробности: /status`);
-            const current=this.store.get('sources',failed.id);
-            if(current)this.store.put('sources',failed.id,{...current,lastAlert:Date.now()});
-          } else {
-            await this.tg.send(this.store.userId,`Ошибки при проверке компаний ID Agent: ${companies.length}. Подробности по источникам в /status.`);
-            this.store.patch({lastCompanyAlert:Date.now()});
-          }
-          await sleep(1100);
-        } catch(e) {this.store.patch({nextDelivery:Date.now()+Math.max(60,e.retryAfter||0)*1000});return;}
+    if(this.stopped) return;
+    const tasks=this.store.recipients().map(async user=>{
+      try {
+        await this.delivery.run(user);
+      } catch {
+        console.error('Ошибка обработки персональной очереди.');
       }
-      if(this.store.config().deliveryMode==='daily') {
-        const c=this.store.config();
-        if(c.paused||quietNow(c)) return;
-        try {await this.deliverDigest(c);}
-        catch(e) {this.store.patch({nextDelivery:Date.now()+Math.max(60,e.retryAfter||0)*1000});}
-        return;
-      }
-      for(const j of this.store.pending()) {
-        let c=this.store.config(); if(c.paused||quietNow(c)) break;
-        const profile=c.profile;
-        if(!this.eligible(j).length) {this.store.suppress(j.id);continue;}
-        const ai=await assess(j,c,this.store.userId);
-        // Settings can change while the optional model is running.
-        c=this.store.config();if(c.paused||quietNow(c)) break;
-        const current=this.store.pending().find(job=>job.id===j.id);
-        if(!current) continue;
-        const currentHits=this.eligible(current);
-        if(!currentHits.length){this.store.suppress(j.id);continue;}
-        try {
-          const first=this.store.all('searches').find(search=>matches(current,search));
-          const reasons=first?evaluate(current,first).reasons.join(' · '):'';
-          const assessment=c.ai&&c.profile===profile&&j.description===current.description?ai:'';
-          await this.tg.send(this.store.userId,jobMessage(current,currentHits,[reasons,assessment].filter(Boolean).join('\n')),jobActions(current));
-          this.store.delivered(j.id);
-        }catch(e) {
-          this.store.patch({nextDelivery:Date.now()+Math.max(60,e.retryAfter||0)*1000});
-          console.error('Не удалось доставить уведомление; повтор позже.');break;
-        }
-        await sleep(1100);
-      }
-    }finally{this.sending=false;}
+    });
+    const batch=Promise.all(tasks);
+    this.running.add(batch);
+    try { await batch; } finally { this.running.delete(batch); }
+  }
+  async stop() {
+    this.stopped=true;
+    this.delivery.stopped=true;
+    await Promise.allSettled([...this.running]);
   }
   async tick() {
-    const c=this.store.config();
-    if(!c.paused&&Date.now()>=this.store.botConfig().nextScan&&this.hasActiveSearches()) await this.scan();
+    if(Date.now()>=this.store.botConfig().nextScan&&this.hasActiveSearches()) await this.scan();
     await this.deliver();
   }
 }
