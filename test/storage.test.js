@@ -83,11 +83,12 @@ test('legacy migration preserves WAL data, separates polling and permits restore
     assert.equal(store.get('searches',4).name,defaultSearch.name);
     assert.equal(store.get('sources',5).cursor.uid,87);
     assert.deepEqual(store.all('sources').map(s=>s.enabled),[true,false]);
-    assert.equal(store.trackedJobs('saved')[0].id,job.id);
-    assert.equal(store.pending()[0].id,job.id);
-    assert.equal(store.catalog(defaultSearch,1,5,'Playwright').jobs[0].id,job.id);
+    const privateId = store.trackedJobs('saved')[0].id;
+    assert.notEqual(privateId,job.id);
+    assert.equal(store.pending()[0].id,privateId);
+    assert.equal(store.catalog(defaultSearch,1,5,'Playwright').jobs[0].id,privateId);
     store.patchBot({offset:79});
-    store.delivered(job.id);
+    store.delivered(privateId);
   } finally { store.close(); }
   const restored = tempDatabase(t).path;
   copyFileSync(store.backupPath,restored);
@@ -114,7 +115,7 @@ test('owner queries ignore records belonging to another user, including FTS, mar
   try {
     db.exec(`INSERT INTO users VALUES('77','member');
       INSERT INTO searches VALUES(88,'77','{"name":"secret"}');
-      INSERT INTO sources VALUES(22,'{"type":"email"}');
+      INSERT INTO sources VALUES(22,'{"type":"email"}','77');
       INSERT INTO source_subscriptions VALUES('77',22,1);`);
     db.prepare("INSERT INTO job_marks VALUES('77',?,'hidden',1,'mode')").run(job.id);
     db.prepare("INSERT INTO notices VALUES('77',?,'pending','[]',1)").run(job.id);

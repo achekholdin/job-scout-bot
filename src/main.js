@@ -91,6 +91,7 @@ if (action === "--bind-owner") {
   console.log("Привязка завершена. Проверенная копия до переноса:", store.backupPath);
   process.exit(0);
 }
+if (store.backupPath) console.log("Личные источники изолированы. Копия до переноса:", store.backupPath);
 store.installCompanySources(companies);
 const tg = new Telegram(token),
   engine = new Engine(store, tg),

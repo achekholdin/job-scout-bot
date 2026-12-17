@@ -409,7 +409,7 @@ export class Commands {
       }
       else if(cmd==='sources') out=sourcePage(this.store,args,cmd,s=>{
         const url=careerSite(s);
-        return `${s.id}. ${s.name} (${s.type}) — ${s.enabled?'on':'off'}${s.boardScope?' · '+s.boardScope:''}${url?'\n'+url.slice(0,200):''}`;
+        return `${s.id}. ${s.name} (${s.type}) — ${s.enabled?'on':'off'}${s.private?' · личный':''}${s.boardScope?' · '+s.boardScope:''}${url?'\n'+url.slice(0,200):''}`;
       })+'\n\nДобавить: /source email, /source greenhouse board_token, /source lever company_slug, /source ashby company_slug, /source adzuna gb QA Engineer\nDEV.BG: /source enable 1\nHTML: /help';
       else if(cmd==='source') {
         let [type,arg,region,...rest]=args.split(/\s+/);

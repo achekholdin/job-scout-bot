@@ -5,7 +5,18 @@ import { jobMessage,jobActions } from './telegram.js';
 import { sourceHost } from './boards.js';
 
 export class Engine {
-  constructor(store,tg,collector=(source,searches)=>collect(source,undefined,undefined,searches)) {Object.assign(this,{store,tg,collector});this.busy=false;this.sending=false;}
+  constructor(store,tg,collector=(source,searches)=>collect(source,undefined,undefined,searches,store.userId)) {
+    this.store=store;
+    this.tg=tg;
+    this.collector=async (source,searches)=>{
+      if (source.type==='email' && !store.canReadMailbox(source.id)) {
+        throw Error('IMAP доступен только владельцу в личном режиме');
+      }
+      return collector(source,searches);
+    };
+    this.busy=false;
+    this.sending=false;
+  }
   hasActiveSearches() {
     return this.store.all('searches').some(search=>search.enabled);
   }
@@ -107,7 +118,7 @@ export class Engine {
         let c=this.store.config(); if(c.paused||quietNow(c)) break;
         const profile=c.profile;
         if(!this.eligible(j).length) {this.store.suppress(j.id);continue;}
-        const ai=await assess(j,c);
+        const ai=await assess(j,c,this.store.userId);
         // Settings can change while the optional model is running.
         c=this.store.config();if(c.paused||quietNow(c)) break;
         const current=this.store.pending().find(job=>job.id===j.id);
@@ -137,6 +148,7 @@ export class Engine {
 export function safeError(e) {
   // Never log raw network errors, URLs containing credentials, or email contents.
   const msg=String(e?.message||'');
+  if(msg==='IMAP доступен только владельцу в личном режиме') return msg;
   if(/^(HTTP \d|robots\.txt|Не удалось проверить|0 распознанных|IMAP_\w+ не задан|Неожиданный формат|Слишком много|Письмо более|Ответ источника|Хост не разрешён|Непубличный)/.test(msg)) return msg.slice(0,180);
   return 'Ошибка подключения, авторизации или формата. Проверьте настройки источника.';
 }

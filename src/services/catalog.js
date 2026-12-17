@@ -7,7 +7,8 @@ const mergedFields = ['company','location','description','mode','level','salary'
 function savePublications(jobs, items, source, seenAt) {
   const seen = new Set();
   for (const item of items) {
-    const id = jobs.resolveLinks(item.id, item.applyUrl && idFor(item.applyUrl));
+    if (item.email && !source.private) throw Error('Email requires a private source');
+    const id = jobs.resolveLinks(item.id, item.applyUrl && idFor(item.applyUrl), source.private);
     if (seen.has(id)) continue;
     const job = {...item, id, sourceId: source.id};
     if (source.type === 'devbg' && !item.detailFetched) {
@@ -29,7 +30,7 @@ function hasValue(value) {
   return value && value !== 'unknown' && (!Array.isArray(value) || value.length);
 }
 
-function mergePublications(publications, enabled) {
+export function mergePublications(publications, enabled) {
   const candidates = publications.map(row => row.job);
   candidates.sort((a, b) => Number(enabled.has(b.sourceId)) - Number(enabled.has(a.sourceId))
     || (b.description || '').length - (a.description || '').length);
@@ -75,7 +76,7 @@ export function ingest({sources, jobs, notifications, transaction}, items, sourc
     const enabled = sources.enabledIds();
     // An incomplete scan cannot establish that an older publication disappeared.
     const previousIds = complete ? jobs.activeIds(source.id) : [];
-    const seen = savePublications(jobs, items, source, seenAt);
+    const seen = savePublications(jobs, items, current, seenAt);
     const affected = new Set(seen);
     for (const id of previousIds) {
       if (!seen.has(id)) {

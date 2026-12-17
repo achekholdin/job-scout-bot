@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 
 const assessments=new Map();
 
-export async function assess(job,config) {
+export async function assess(job,config,userId) {
   if(!config.ai) return '';
   if(!config.profile) return 'ИИ: добавьте профиль командой /profile.';
   const key=createHash('sha256').update(JSON.stringify([
-    process.env.OLLAMA_URL,process.env.OLLAMA_MODEL,config.profile,
+    userId,job.id,process.env.OLLAMA_URL,process.env.OLLAMA_MODEL,config.profile,
     job.title,job.location,job.description
   ])).digest('hex');
   if(assessments.has(key)) return assessments.get(key);

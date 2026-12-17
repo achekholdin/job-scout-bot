@@ -2,12 +2,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { defaults, defaultSearch } from './core.js';
+import { migratePrivateSources } from './repositories/sqlite/private-migration.js';
 
 export class OwnershipError extends Error {}
 
-function backup(db, path) {
+function backup(db, path, prefix = 'before-owner-') {
   // SQLite includes committed WAL pages. Never overwrite an earlier snapshot.
-  const dir = mkdtempSync(join(dirname(path), 'before-owner-'));
+  const dir = mkdtempSync(join(dirname(path), prefix));
   const file = join(dir, 'jobs.sqlite');
   db.prepare('VACUUM INTO ?').run(file);
   const copy = new DatabaseSync(file, { readOnly: true });
@@ -26,26 +27,30 @@ export function initialize(db, path, { owner, confirmOwner, timezone = 'Europe/S
     throw new OwnershipError('Нужен числовой Telegram ID владельца.');
   }
   const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all().map(r => r.name));
-  if (tables.has('users')) {
+  const bound = tables.has('users');
+  if (bound) {
     const user = db.prepare("SELECT user_id FROM users WHERE role='owner'").get();
     if (user?.user_id !== owner) {
       throw new OwnershipError('База привязана к другому владельцу. Проверьте TELEGRAM_OWNER_ID и DATA_DIR.');
     }
     if (confirmOwner !== undefined) throw new OwnershipError('База уже привязана. Запустите бота без --bind-owner.');
-    return;
+    if (db.prepare("SELECT 1 FROM settings WHERE key='private_sources_v1'").get()) return;
   }
 
   const legacy = tables.size > 0;
-  if (legacy && confirmOwner !== owner) {
+  if (legacy && !bound && confirmOwner !== owner) {
     throw new OwnershipError('База без привязки. Подтвердите ID прежнего владельца по инструкции в docs/SETUP_RU.md (--bind-owner).');
   }
   if (!legacy && confirmOwner !== undefined) throw new OwnershipError('Нет старой базы для привязки. Проверьте DATA_DIR.');
 
-  const snapshot = legacy ? backup(db, path) : undefined;
+  const snapshot = legacy ? backup(db, path, bound ? 'before-private-' : 'before-owner-') : undefined;
   db.exec('BEGIN IMMEDIATE');
   try {
-    createCatalog(db);
-    migratePersonalData(db, tables, owner, timezone);
+    if (!bound) {
+      createCatalog(db);
+      migratePersonalData(db, tables, owner, timezone);
+    }
+    migratePrivateSources(db, owner);
     if (db.prepare('PRAGMA foreign_key_check').get()) throw Error('Invalid ownership reference');
     db.exec('COMMIT');
     return snapshot;

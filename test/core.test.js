@@ -347,7 +347,7 @@ test('catalog migration indexes old vacancies and preserves actions and open pub
    const legacy=new DatabaseSync(path);
    legacy.exec(`CREATE TABLE jobs(id TEXT PRIMARY KEY,data TEXT NOT NULL,first_seen INTEGER NOT NULL);
      CREATE TABLE sources(id INTEGER PRIMARY KEY,data TEXT NOT NULL);
-     INSERT INTO sources VALUES(1,'{"enabled":true,"type":"ashby"}'),(2,'{"enabled":true,"type":"email"}');`);
+     INSERT INTO sources VALUES(1,'{"enabled":true,"type":"ashby"}'),(2,'{"enabled":true,"type":"lever"}');`);
    const vacancy=job(1,{description:'Playwright regression testing',applyUrl:'https://example.com/role/1'});
    legacy.prepare('INSERT INTO jobs VALUES(?,?,?)').run(vacancy.id,JSON.stringify(vacancy),1);
    legacy.close();

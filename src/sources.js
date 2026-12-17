@@ -135,8 +135,13 @@ async function enrichDevBg(jobs,loadHtml) {
   }
 }
 
-export async function collect(source, load=getText, loadHtml=getHtml, searches=[]) {
-  if(source.type==='email') return email(source);
+export async function collect(source, load=getText, loadHtml=getHtml, searches=[], userId) {
+  if(source.type==='email') {
+    if(!source.private || !userId || userId!==process.env.TELEGRAM_OWNER_ID) {
+      throw Error('IMAP доступен только владельцу в личном режиме');
+    }
+    return email(source);
+  }
   let jobs=[], complete=false, cursor;
   let warning='';
   if(source.type==='career') {

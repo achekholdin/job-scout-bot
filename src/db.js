@@ -57,6 +57,7 @@ export class Store {
     });
   }
   week(id) { return this.#repos.sources.week(id); }
+  canReadMailbox(id) { return this.#repos.sources.canReadMailbox(id); }
 
   ingest(items, source, searches, complete = false) {
     return ingest(this.#repos, items, source, searches, complete);
