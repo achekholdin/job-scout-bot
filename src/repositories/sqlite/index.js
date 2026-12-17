@@ -5,6 +5,7 @@ import { createSearchRepository } from './searches.js';
 import { createSourceRepository } from './sources.js';
 import { createJobRepository } from './jobs.js';
 import { createNotificationRepository } from './notifications.js';
+import { createSessionRepository } from './sessions.js';
 
 // All repositories in a transaction share this connection. No I/O awaits
 // or network calls belong inside a synchronous SQLite transaction.
@@ -35,6 +36,7 @@ export function openSqliteRepositories(path, {owner: userId, timezone, confirmOw
       sources: createSourceRepository(db, userId),
       jobs: createJobRepository(db, userId),
       notifications: createNotificationRepository(db, userId),
+      sessions: createSessionRepository(db, userId),
       transaction: work => transaction(db, work),
       close: () => db.close(),
     };

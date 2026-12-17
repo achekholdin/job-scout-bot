@@ -1,3 +1,4 @@
+import { dialogAction, dialogKeyboard } from './services/dialogs.js';
 import { defaultSearch, list, evaluate, matches } from './core.js';
 import { boards, boardFromUrl, validBoard, careerSite } from './boards.js';
 import build from '../package.json' with { type: 'json' };
@@ -128,10 +129,33 @@ export function setField(s,field,value) {
   return s;
 }
 export class Commands {
-  constructor(store,tg,engine) {Object.assign(this,{store,tg,engine});this.draft=null;this.filterInput=null;this.filterMessages=new Map();}
+  constructor(store,tg,engine) { Object.assign(this,{store,tg,engine}); }
 
-  async showDraft(note='', edit=false) {
-    const draft=this.draft;
+  async handle(update) {
+    const cb=update.callback_query, msg=cb ? cb.message : update.message, from=cb ? cb.from : msg?.from;
+    if(String(from?.id)!==this.store.userId||msg?.chat?.type!=='private'||String(msg.chat.id)!==this.store.userId) return;
+    return this.store.withDialog(String(msg.chat.id), session =>
+      new Conversation(this,session).handle(msg,cb));
+  }
+}
+
+// One handler per accepted update. Only the current prompt survives in SQLite.
+class Conversation {
+  constructor({store,tg,engine},session) {
+    Object.assign(this,{store,tg,engine,session});
+  }
+
+  get draft() { return this.session.state?.draft; }
+  get filterInput() { return this.session.state?.filterInput; }
+
+  async showControls(text, keyboard) {
+    const {markup,controls}=dialogKeyboard(keyboard);
+    const message=await this.tg.send(this.store.userId,text,markup);
+    this.session.save({controls,controlsId:message.message_id});
+    return message;
+  }
+
+  async showDraft(note='', edit=false, draft=this.draft) {
     const {step,search}=draft;
     if(edit) note=draft.note;
     const action=(title,value)=>button(title,`draft ${value}`);
@@ -164,11 +188,15 @@ export class Commands {
       if(step==='keywords') rows.push([action('Пропустить','skip')]);
     }
     const text=note?`${note}\n\n${prompt}`:prompt;
-    const markup=keyboard(...rows);
-    if(edit) return this.tg.call('editMessageText',{chat_id:this.store.userId,message_id:draft.messageId,text,reply_markup:markup});
-    const message=await this.tg.send(this.store.userId,text,markup);
-    draft.messageId=message.message_id;
-    draft.note=note;
+    const {markup,controls}=dialogKeyboard(keyboard(...rows));
+    if(edit) {
+      await this.tg.call('editMessageText',{chat_id:this.store.userId,message_id:draft.messageId,text,reply_markup:markup});
+    } else {
+      const message=await this.tg.send(this.store.userId,text,markup);
+      draft.messageId=message.message_id;
+      draft.note=note;
+    }
+    this.session.save({draft,controls,controlsId:draft.messageId});
   }
 
   async draftText(text) {
@@ -194,7 +222,7 @@ export class Commands {
     const draft=this.draft;
     if(!draft||draft.messageId!==messageId) return;
     if(action==='cancel') {
-      this.draft=null;
+      this.session.clear();
       return this.showFilters('Создание фильтра отменено.\n\n');
     }
     const {step,search}=draft;
@@ -227,8 +255,7 @@ export class Commands {
       if(this.store.all('searches').length>=20) return this.showDraft('Лимит: 20 поисков.');
       const allModes=!search.modes.length||search.modes.length===Object.keys(workModes).length;
       const saved={...search,modes:allModes?[]:search.modes};
-      const id=this.store.add('searches',saved);
-      this.draft=null;
+      const id=this.session.finishDraft(saved);
       const confirmation=allModes?'Фильтр создан. Выбраны все форматы работы: Remote, Hybrid, On-site.':'Фильтр создан.';
       return this.showFilter({...saved,id},confirmation+'\n\n');
     }
@@ -250,7 +277,7 @@ export class Commands {
   showFilters(confirmation='') {
     const searches=this.store.all('searches');
     const prompt=searches.length?'Выберите поиск, чтобы настроить фильтры.':'Поисков пока нет. Добавьте первый поиск.';
-    return this.tg.send(this.store.userId,confirmation+prompt,keyboard(
+    return this.showControls(confirmation+prompt,keyboard(
       ...searches.map(s=>[button(`${s.id}. ${s.name.slice(0,40)}${s.enabled?'':' (выключен)'}`,`filter ${s.id}`)]),
       [button('Добавить поиск','add'),button('Главное меню','menu')]
     ));
@@ -263,7 +290,7 @@ export class Commands {
       return `${label}: ${value.length>240?value.slice(0,239)+'…':value}`;
     });
     const edit = field => button((textFields[field]||choiceFields[field]).label,`filter ${search.id} ${field}`);
-    const message=await this.tg.send(this.store.userId,`${confirmation}Настройки поиска №${search.id}\n\n${summary.join('\n')}\n\nВыберите поле для изменения.`,keyboard(
+    return this.showControls(`${confirmation}Настройки поиска №${search.id}\n\n${summary.join('\n')}\n\nВыберите поле для изменения.`,keyboard(
       [edit('keywords'),edit('exclude')],
       [edit('role'),edit('skills')],
       [edit('locations'),edit('levels')],
@@ -275,13 +302,9 @@ export class Commands {
       [button('Удалить фильтр',`remove ${search.id}`)],
       [button('К списку поисков','filters')]
     ));
-    this.filterMessages.set(search.id,message?.message_id);
-    return message;
   }
 
   async editFilter(args) {
-    this.draft=null;
-    this.filterInput=null;
     const [id,field,value,...extra]=args.split(/\s+/);
     const search=this.store.get('searches',id);
     if(!search) return this.showFilters();
@@ -295,50 +318,80 @@ export class Commands {
     }
     if(isChoice) {
       const {label,values}=choiceFields[field];
-      return this.tg.send(this.store.userId,`${label}\nСейчас: ${filterValue(search,field)}`,keyboard(
+      return this.showControls(`${label}\nСейчас: ${filterValue(search,field)}`,keyboard(
         ...Object.entries(values).map(([key,title])=>[button(title,`filter ${id} ${field} ${key}`)]),
         [backToSearch(id)]
       ));
     }
     const {label,example,clear}=textFields[field];
+    let controls,controlsId;
     if(clear) {
-      await this.tg.send(this.store.userId,'Можно сбросить значение или ввести новое ниже.',keyboard(
+      const reset=dialogKeyboard(keyboard(
         [button('Сбросить',`filter ${id} ${field} ${clear}`),backToSearch(id)]
       ));
+      const message=await this.tg.send(this.store.userId,'Можно сбросить значение или ввести новое ниже.',reset.markup);
+      controls=reset.controls;
+      controlsId=message.message_id;
     }
     const current=String(filterValue(search,field)??'Не задано').slice(0,500);
     const prompt=await this.tg.send(this.store.userId,`${label}\nСейчас: ${current}\n\nОтветьте на это сообщение. Пример: ${example}\nОтмена: /cancel`,{
       force_reply:true,
       input_field_placeholder:example
     });
-    this.filterInput={id,field,messageId:prompt.message_id};
+    this.session.save({filterInput:{id,field,messageId:prompt.message_id},controls,controlsId});
   }
 
   saveFilter(search) {
     this.store.put('searches',search.id,search);
+    this.session.clear();
     return this.showFilter(search,'Изменение сохранено.\n\n');
   }
 
-  async handle(update) {
-    const cb=update.callback_query, msg=cb ? cb.message : update.message, from=cb ? cb.from : msg?.from;
-    if(String(from?.id)!==this.store.userId||msg?.chat?.type!=='private'||String(msg.chat.id)!==this.store.userId) return;
-    if(cb) await this.tg.call('answerCallbackQuery',{callback_query_id:cb.id});
-    let text=cb?'/'+cb.data:msg.text;
-    if(!text) return;
-    if(!cb&&this.boardPrompt&&msg.reply_to_message?.message_id===this.boardPrompt&&!text.startsWith('/')) {
-      if(!/^https:\/\//i.test(text.trim())) return this.tg.send(this.store.userId,'Ответьте ссылкой на страницу компании или отправьте /cancel.');
-      text='/source '+text.trim();
+  async handle(msg,cb) {
+    let text=msg.text;
+    if(cb) {
+      let action=cb.data;
+      // Reject legacy editor buttons as well as obsolete versions of a live message.
+      if(/^(dialog|filter|remove|draft)(?:\s|@|$)/i.test(action)) {
+        action=dialogAction(this.session.state,action,msg.message_id);
+      }
+      const answer={callback_query_id:cb.id};
+      if(!action) answer.text='Эта кнопка устарела. Откройте /filters или /add.';
+      try {
+        await this.tg.call('answerCallbackQuery',answer);
+      } catch (error) {
+        // An expired Telegram callback cannot be acknowledged again on retry.
+        if (error.message !== 'Telegram API 400') throw error;
+      }
+      if(!action) return;
+      text='/'+action;
     }
-    if(text.startsWith('/')) this.boardPrompt=null;
+    if(!text) return;
     if(text.length>6500) return this.tg.send(this.store.userId,'Сообщение слишком длинное. Максимум 6500 символов.');
-    if(this.draft&&!text.startsWith('/')) return this.draftText(text);
+    const reply=msg.reply_to_message?.message_id;
+    const boardPrompt=this.session.state?.boardPrompt;
+    if(boardPrompt) {
+      if(!text.startsWith('/')) {
+        if(reply!==boardPrompt || !/^https:\/\//i.test(text.trim())) {
+          return this.tg.send(this.store.userId,'Ответьте ссылкой на запрос бота или отправьте /cancel.');
+        }
+        text='/source '+text.trim();
+      }
+      this.session.clear();
+    }
+    if(this.draft&&!text.startsWith('/')) {
+      if(reply && reply!==this.draft.messageId) {
+        return this.tg.send(this.store.userId,'Ответьте на последний вопрос мастера или отправьте /cancel.');
+      }
+      return this.draftText(text);
+    }
     if(this.filterInput&&!text.startsWith('/')) {
       const {id,field,messageId}=this.filterInput;
-      if(msg.reply_to_message?.message_id!==messageId) {
+      if(!messageId||reply!==messageId) {
         return this.tg.send(this.store.userId,'Ответьте на последнее сообщение с запросом значения или отправьте /cancel.');
       }
       const search=this.store.get('searches',id);
-      if(!search) {this.filterInput=null;return this.showFilters();}
+      if(!search) {this.session.clear();return this.showFilters();}
       const value=text.trim();
       try {
         if(!value) throw Error('Введите значение.');
@@ -346,13 +399,15 @@ export class Commands {
       }catch(e) {
         return this.tg.send(this.store.userId,`${e.message}\nОтветьте ещё раз на исходный запрос или отправьте /cancel.`);
       }
-      this.filterInput=null;
       return this.saveFilter(search);
     }
     const m=text.match(/^\/(\w+)(?:@\w+)?(?:\s+([\s\S]*))?$/);
     if(!m) return this.tg.send(this.store.userId,'Используйте /menu или /help.');
     let cmd=m[1].toLowerCase(), args=(m[2]||'').trim(),out='';
     try {
+      if(['start','menu','filters','searches','add','find','incomplete','saved','applied','sources','set','remove'].includes(cmd)) {
+        this.session.clear();
+      }
       if(cmd==='find'&&!args) {
         const searches=this.store.all('searches').filter(s=>s.enabled);
         if(!searches.length) return this.showFilters('Включите или добавьте поиск.\n\n');
@@ -360,15 +415,9 @@ export class Commands {
         args=String(searches[0].id);
       }
       if(cmd==='addcompany') {
-        this.draft=null;
-        this.filterInput=null;
         const prompt=await this.tg.send(this.store.userId,'Пришлите ссылку на доску Ashby, Greenhouse, Lever или SmartRecruiters в ответ на это сообщение.',{force_reply:true});
-        this.boardPrompt=prompt.message_id;
+        this.session.save({boardPrompt:prompt.message_id});
         return;
-      }
-      if(['start','menu','filters','searches','add','find','incomplete','saved','applied','sources'].includes(cmd)) {
-        this.draft=null;
-        this.filterInput=null;
       }
       if(['start','menu'].includes(cmd)) return this.tg.send(this.store.userId,'Job Scout · вакансии и отклики',menu);
       if(cmd==='filters'||(cb&&cmd==='searches')) return this.showFilters();
@@ -377,11 +426,11 @@ export class Commands {
       if(cmd==='help') out=help;
       else if(cmd==='cancel'){
         if(this.draft) {
-          this.draft=null;
+          this.session.clear();
           return this.showFilters('Создание фильтра отменено.\n\n');
         }
         const search=this.filterInput&&this.store.get('searches',this.filterInput.id);
-        this.filterInput=null;
+        this.session.clear();
         if(search) return this.showFilter(search,'Ввод отменён.\n\n');
         out='Ввод отменён.';
       }
@@ -389,8 +438,8 @@ export class Commands {
       else if(cmd==='add') {
         if(!args) {
           if(this.store.all('searches').length>=20) throw Error('Лимит: 20 поисков');
-          this.draft={step:'name',search:{...defaultSearch,name:'',keywords:[],regions:[],modes:[]}};
-          return await this.showDraft();
+          const draft={step:'name',search:{...defaultSearch,name:'',keywords:[],regions:[],modes:[]}};
+          return await this.showDraft('',false,draft);
         }
         else {const [name,words,...extra]=args.split('|').map(x=>x.trim());if(extra.length||!name||name.length>80||!list(words||'').length)throw Error('Формат: /add QA Sofia | QA Engineer, Manual QA');if(this.store.all('searches').length>=20)throw Error('Лимит: 20 поисков');const id=this.store.add('searches',{...defaultSearch,name,keywords:list(words)});out=`Создан поиск ${id}. Фильтры: /set ${id} locations Sofia, София\nОн действует на впервые обнаруженные вакансии. Старые: /preview ${id}`;}
       } else if(cmd==='set') {
@@ -398,12 +447,7 @@ export class Commands {
       } else if(cmd==='remove') {
         const search=this.store.get('searches',args);
         if(!search) throw Error('Поиск не найден');
-        if(cb&&(!msg.message_id||this.filterMessages.get(search.id)!==msg.message_id)) {
-          return this.showFilter(search,'Открыты актуальные настройки фильтра.\n\n');
-        }
         this.store.remove('searches',search.id);
-        this.filterMessages.delete(search.id);
-        if(Number(this.filterInput?.id)===search.id) this.filterInput=null;
         out='Поиск удалён.';
         if(cb) return this.showFilters(out+'\n\n');
       }

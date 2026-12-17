@@ -1,5 +1,6 @@
 import { openSqliteRepositories } from './repositories/sqlite/index.js';
 import { catalog, ingest, removeSource } from './services/catalog.js';
+import { createDialogs } from './services/dialogs.js';
 
 // Application-facing API. Repository creation is the only SQLite-specific dependency.
 export class Store {
@@ -7,6 +8,7 @@ export class Store {
 
   constructor(path, options = {}) {
     this.#repos = openSqliteRepositories(path, options);
+    this.withDialog = createDialogs(this.#repos);
   }
 
   get userId() { return this.#repos.userId; }
