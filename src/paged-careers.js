@@ -1,6 +1,6 @@
 import { load as html } from 'cheerio';
 import { normalizeJob } from './core.js';
-import { searchTerms } from './career-sites.js';
+import { collectQueryPages, queryTerms } from './services/query-pages.js';
 
 async function fetchPage(source,term,page,offset,read,readHtml) {
   const origin=new URL(source.url).origin;
@@ -39,27 +39,6 @@ async function fetchPage(source,term,page,offset,read,readHtml) {
 }
 
 export async function collectPagedCareers(source,searches,read,readHtml) {
-  const terms=searchTerms(searches);
-  const jobs=new Map();
-  let warning='';
-  for(const term of terms.length?terms:['']) {
-    const seen=new Set();
-    let offset=0;
-    for(let page=0; ;page++) {
-      const {total,jobs:items}=await fetchPage(source,term,page,offset,read,readHtml);
-      if(!Number.isSafeInteger(total)||total<0) throw Error('Неожиданный формат счётчика вакансий');
-      const previousSize=seen.size;
-      for(const job of items) {
-        seen.add(job.id);
-        jobs.set(job.id,job);
-      }
-      offset+=items.length;
-      if(seen.size===total && offset===total) break;
-      if(offset>=total || previousSize===seen.size || page>=39) {
-        warning='Получена часть выдачи: список изменился или достигнут лимит страниц карьерного сайта';
-        break;
-      }
-    }
-  }
-  return {jobs:[...jobs.values()],complete:!terms.length&&!warning,warning};
+  return collectQueryPages(source,queryTerms(searches),40,
+    (term,page,offset)=>fetchPage(source,term,page,offset,read,readHtml));
 }

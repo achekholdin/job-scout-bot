@@ -2,7 +2,7 @@ import { Replies, confirmReply, sendReply } from './services/replies.js';
 import { dialogAction, dialogKeyboard } from './services/dialogs.js';
 import { resolveUser, permitted, manageAccess } from './services/access.js';
 import { defaultSearch, list, evaluate, matches } from './core.js';
-import { boards, boardFromUrl, validBoard, careerSite } from './boards.js';
+import { boards, boardFromUrl, validBoard, careerSite, sameSource } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
 import { menu, memberMenu, jobActions, jobMessage } from './telegram.js';
@@ -579,12 +579,12 @@ class Conversation {
           else if(type==='html') {const [name,url,selector,...extra]=args.slice(4).split('|').map(x=>x.trim());if(extra.length||!name||!url||!selector||selector.length>200)throw Error('Формат: /source html Название | https://host/path | a.job-link');checkUrl(url);Object.assign(s,{name,url,selector});}
           else throw Error('Типы: devbg, email, greenhouse, lever, ashby, smartrecruiters, adzuna, html');
           if(this.store.all('sources').filter(source=>!source.catalog).length>=100)throw Error('Лимит: 100 пользовательских источников');
-          if(this.store.all('sources').some(x=>x.type===s.type&&x.board===s.board&&x.region===s.region&&x.url===s.url&&x.market===s.market&&x.query===s.query))throw Error('Такой источник уже добавлен');
+          if(this.store.all('sources').some(x=>sameSource(x,s)))throw Error('Такой источник уже добавлен');
           if(byUrl && !validation) return {board:s};
           if(validation?.error) throw validation.error;
           const result=validation?.result;
-          const id=this.store.add('sources',s);
-          out=`Источник ${id} добавлен. Проверка: /scan`;
+          const id=result ? this.store.importBoard(s,result) : this.store.add('sources',s);
+          out=`Источник ${id} добавлен.`+(result?' Каталог обновлён.':' Проверка: /scan');
           if(result) {
             const searches=this.store.all('searches');
             out+=`\nДоступно вакансий: ${result.jobs.length}. Совпадений: ${result.jobs.filter(j=>searches.some(filter=>matches(j,filter))).length}.`;
@@ -683,11 +683,14 @@ class Conversation {
       } else if(cmd==='coverage') {
         out=sourcePage(this.store,args,cmd,s=>{
           const week=this.store.week(s.id);
-          return `${s.name} · обходов: ${week.scans}, ошибок: ${week.errors}, новых: ${week.added}, в очередь: ${week.queued}, без формата: ${week.missing}/${week.received}`;
+          const queries=Object.values(s.cursor?.queries||{});
+          const progress=queries.length ? ` · запросов завершено в последнем успешном обходе: ${queries.filter(q=>q.finished).length}/${queries.length}` : '';
+          return `${s.name} · обходов: ${week.scans}, ошибок: ${week.errors}, новых: ${week.added}, в очередь: ${week.queued}, без формата: ${week.missing}/${week.received}${progress}`;
         });
       } else if(cmd==='scan') {
         if(this.engine.busy) out='Поиск уже в процессе, ожидайте результат';
         else if(!this.engine.hasActiveSearches({manual:true})) out='Нет активных фильтров. Добавьте или включите поиск.';
+        else if(this.store.botConfig().manualAfter>Date.now()) out='Повторная ручная проверка доступна через минуту после запуска предыдущей.';
         else {
           this.replies.scan=true;
           this.replies.send('Запускаю проверку. Результат будет отдельным сообщением.');

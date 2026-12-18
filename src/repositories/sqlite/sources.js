@@ -1,14 +1,14 @@
 import { isPrivateSource } from '../../services/visibility.js';
+import { sourceKey } from '../../boards.js';
 
 function sourceFromRow(row) {
   return row && {...JSON.parse(row.data), id: row.id, enabled: Boolean(row.enabled), private: row.owner_id !== null};
 }
 
-function sameBoard(existing, source) {
-  if (existing.type !== source.type) return false;
-  if (!source.board) return existing.url === source.url;
-  return existing.board?.toLowerCase() === source.board.toLowerCase()
-    && (existing.region || 'global') === (source.region || 'global');
+function configuration(source) {
+  return JSON.stringify([sourceKey(source),source.enabled,source.pages,source.boardTitles,
+    source.embedded,source.maxBytes,source.titleSelector,source.locationSelector,
+    source.descriptionSelector,source.emptySelector,source.catalog]);
 }
 
 export function createSourceRepository(db, userId) {
@@ -51,6 +51,8 @@ export function createSourceRepository(db, userId) {
     },
     enabledIds: () => new Set(enabled.all(userId).map(row => row.id)),
     add(source) {
+      const key = sourceKey(source);
+      if (key && all().some(item=>sourceKey(item)===key)) throw Error('Такой источник уже добавлен');
       const id = sequence.get().id + 1;
       insert(id, source);
       saveSequence.run(String(id));
@@ -62,16 +64,19 @@ export function createSourceRepository(db, userId) {
       if (current.type !== source.type || current.private !== isPrivateSource(source)) {
         throw Error('Source type and visibility cannot change');
       }
+      const changed = configuration(current)!==configuration({...source,enabled,private:current.private});
+      source.revision = (current.revision||0) + Number(changed);
       const result = updateSubscription.run(Number(Boolean(enabled)), userId, Number(id));
       if (result.changes) updateSource.run(JSON.stringify(source), Number(id));
     },
     installCompanySources(companies) {
       const key = 'idagent_companies_v1';
       if (db.prepare('SELECT 1 FROM settings WHERE key=?').get(key)) return;
-      const existing = all();
+      const existing = new Set(all().map(sourceKey));
       let id = sequence.get().id;
       for (const {name, source, boardScope} of companies) {
-        if (!source || existing.some(item => sameBoard(item, source))) continue;
+        if (!source || existing.has(sourceKey(source))) continue;
+        existing.add(sourceKey(source));
         insert(++id, {...source, name, boardScope, catalog: 'idagent', enabled: true});
       }
       saveSequence.run(String(id));

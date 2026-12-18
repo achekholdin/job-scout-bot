@@ -1,15 +1,11 @@
 import { load } from 'cheerio';
-import { any, idFor, normalizeJob, qaTitles } from './core.js';
+import { any, idFor, normalizeJob } from './core.js';
+import { collectQueryPages, queryTerms } from './services/query-pages.js';
 
 // Each search is an alternative. An unrestricted search must see the whole board.
 export function searchTerms(searches = []) {
-  const terms = new Set();
-  for (const search of searches.filter(search => search.enabled)) {
-    const words = search.keywords?.length ? search.keywords : search.role === 'qa' ? qaTitles : [];
-    if (!words.length) return [];
-    for (const word of words) terms.add(word);
-  }
-  return terms.size <= 12 ? [...terms] : [];
+  const terms = queryTerms(searches);
+  return terms.includes('') ? [] : terms;
 }
 
 const aliases = [
@@ -23,8 +19,7 @@ const aliases = [
 // Use only GET controls published on this employer's listing. Preserve hidden
 // scope fields (e.g. employer ID) and submit each alternative independently.
 export function nativeFilterUrls($, page, searches) {
-  const terms = searchTerms(searches);
-  if (!terms.length) return [];
+  if (!searches.some(search=>search.enabled)) return [];
   const current = new URL(page);
   for (const element of $('form').toArray()) {
     const form = $(element);
@@ -194,12 +189,15 @@ export async function collectCareerPage(source, searches, getPage, parseHtml) {
     return {jobs:posts.map(j=>normalizeJob({title:j.title,url:new URL('/careers/'+encodeURIComponent(j.id),source.url).href,
       company:source.name,publishedAt:j.published,description:j.subtitle})),complete:false};
   }
-  const pages = [source.url,...nativeFilterUrls(initial,source.url,searches)];
+  const filters = nativeFilterUrls(initial,source.url,searches);
+  const start = (source.cursor?.filterOffset||0) % (filters.length||1);
+  const pages = [source.url,...filters.slice(start),...filters.slice(0,start)];
   const visited = new Set(), jobs = new Map();
   let recognized = false, warning='';
   for (const page of pages) {
     if (visited.has(page)) continue;
-    if (visited.size >= 40) return {jobs:[...jobs.values()],complete:false,warning:'Достигнут лимит страниц карьерного сайта'};
+    if (visited.size >= 40) return {jobs:[...jobs.values()],complete:false,
+      cursor:{filterOffset:filters.length>39 ? (start+39)%filters.length : 0},warning:'Достигнут лимит страниц карьерного сайта'};
     visited.add(page);
     let html=first;
     if (page!==source.url) {
@@ -225,7 +223,7 @@ export async function collectCareerPage(source, searches, getPage, parseHtml) {
   if (!jobs.size && !recognized && !source.selector) return discoverDetails(source,initial,searches,getPage,parseHtml);
   if (!jobs.size && !recognized) throw Error('0 распознанных вакансий: проверьте карьерную страницу');
   // HTML can be truncated by a "load more" button or filtered by the site.
-  return {jobs:[...jobs.values()],complete:false,warning};
+  return {jobs:[...jobs.values()],complete:false,warning,cursor:null};
 }
 
 export async function collectWorkday(source, searches, post) {
@@ -233,24 +231,15 @@ export async function collectWorkday(source, searches, post) {
   const board = root.pathname.split('/').filter(Boolean).at(-1);
   const tenant = root.hostname.split('.')[0];
   const endpoint = new URL(`/wday/cxs/${tenant}/${board}/jobs`,root);
-  const terms = searchTerms(searches);
-  const jobs = new Map();
-  for (const term of terms.length ? terms : ['']) {
-    let total;
-    for (let offset=0; ; offset+=20) {
-      const data = JSON.parse(await post(endpoint.href,{appliedFacets:{},limit:20,offset,searchText:term}));
-      if (!Array.isArray(data.jobPostings)) throw Error('Неожиданный формат Workday');
-      if (!offset) total = data.total;
-      if (!Number.isSafeInteger(total) || total < 0 || (!data.jobPostings.length && offset<total)) throw Error('Неожиданный формат пагинации Workday');
-      for (const item of data.jobPostings) {
-        if (!item.externalPath?.startsWith('/job/')) throw Error('Неожиданный формат вакансии Workday');
-        const url = new URL(root.pathname.replace(/\/$/,'')+item.externalPath,root);
-        const job = normalizeJob({title:item.title,url:url.href,company:source.name,location:item.locationsText});
-        jobs.set(job.id,job);
-      }
-      if (offset+data.jobPostings.length>=total) break;
-      if (offset>=980 || data.jobPostings.length!==20) return {jobs:[...jobs.values()],complete:false,warning:'Достигнут предел выдачи Workday'};
-    }
-  }
-  return {jobs:[...jobs.values()],complete:!terms.length};
+  return collectQueryPages(source,queryTerms(searches),50,async (term,page,offset,previous)=>{
+    const data = JSON.parse(await post(endpoint.href,{appliedFacets:{},limit:20,offset,searchText:term}));
+    if (!Array.isArray(data.jobPostings)) throw Error('Неожиданный формат Workday');
+    const total = data.total ?? (page ? previous : undefined);
+    const jobs = data.jobPostings.map(item=>{
+      if (!item.externalPath?.startsWith('/job/')) throw Error('Неожиданный формат вакансии Workday');
+      const url = new URL(root.pathname.replace(/\/$/,'')+item.externalPath,root);
+      return normalizeJob({title:item.title,url:url.href,company:source.name,location:item.locationsText});
+    });
+    return {jobs,total,partial:jobs.length!==20 && offset+jobs.length<total};
+  });
 }

@@ -133,6 +133,16 @@ export class Store extends UserStore {
   installCompanySources(companies) {
     this.#repos.transaction(() => this.#repos.sources.installCompanySources(companies));
   }
+  importBoard(source, result) {
+    return this.#repos.transaction(() => {
+      const id = this.#repos.sources.add(source);
+      const now = Date.now();
+      const record = {...this.get('sources',id), lastSuccess:now, lastCount:result.jobs.length,
+        refreshAfter:now+this.botConfig().interval*60000, warning:result.warning||'', cursor:result.cursor};
+      this.ingest(result.jobs,record,this.config().paused ? [] : this.all('searches'),result.complete);
+      return id;
+    });
+  }
   recordScan(id, received, added, queued, missing, error) {
     this.#repos.transaction(() => {
       if (!this.#repos.sources.get(id)) throw Error('Unknown source subscription');

@@ -3,7 +3,10 @@ import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import { getHtml, getText } from './net.js';
 import { normalizeJob, idFor, sleep, qaTitles, any } from './core.js';
-import { collectCareerPage, collectWorkday, searchTerms } from './career-sites.js';
+import { collectCareerPage, collectWorkday } from './career-sites.js';
+import { collectQueryPages, queryTerms } from './services/query-pages.js';
+import { sharedReader } from './services/request-policy.js';
+import { isPrivateSource } from './services/visibility.js';
 import { collectPagedCareers } from './paged-careers.js';
 export const plain = s => cheerio.load(String(s||'')).text().replace(/\s+/g,' ').trim();
 const dedupe = jobs => [...new Map(jobs.map(j=>[j.id,j])).values()];
@@ -136,6 +139,10 @@ async function enrichDevBg(jobs,loadHtml) {
 }
 
 export async function collect(source, load=getText, loadHtml=getHtml, searches=[], userId) {
+  if(!isPrivateSource(source)) {
+    load=sharedReader(load);
+    loadHtml=sharedReader(loadHtml,true);
+  }
   if(source.type==='email') {
     if(!source.private || !userId || userId!==process.env.TELEGRAM_OWNER_ID) {
       throw Error('IMAP доступен только владельцу в личном режиме');
@@ -177,7 +184,7 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
       }
     }
   } else if(['naver','sea','successfactors'].includes(source.type)) {
-    ({jobs,complete,warning}=await collectPagedCareers(source,searches,load,loadHtml));
+    ({jobs,complete,warning,cursor}=await collectPagedCareers(source,searches,load,loadHtml));
   } else if(source.type==='zerodha') {
     const url=new URL('/api/jobs',source.url);
     const data=JSON.parse(await loadHtml(url.href,new Set([url.hostname])));
@@ -193,7 +200,7 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
     complete=jobs.length===data.count;
   } else if(source.type==='workday') {
     const hosts=new Set([new URL(source.url).hostname]);
-    ({jobs,complete,warning}=await collectWorkday(source,searches,(url,body)=>load(url,5000000,hosts,body)));
+    ({jobs,complete,warning,cursor}=await collectWorkday(source,searches,(url,body)=>load(url,5000000,hosts,body)));
   } else if(source.type==='gem') {
     const url=new URL(`/job_board/v0/${encodeURIComponent(source.board)}/job_posts/`,'https://api.gem.com');
     const data=JSON.parse(await load(url.href,5000000,new Set([url.hostname])));
@@ -216,11 +223,6 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
     jobs=data.offers.map(j=>normalizeJob({title:j.title,url:j.careers_url,company:source.name,location:j.location,
       description:plain(j.description),mode:j.remote?'remote':'',publishedAt:j.published_at}));
     complete=true;
-  } else if(source.type==='smartrecruiters' && source.catalog && !source.nativeQuery && searchTerms(searches).length) {
-    for(const term of searchTerms(searches)) {
-      const part=await collect({...source,nativeQuery:term},load,loadHtml);
-      jobs.push(...part.jobs);
-    }
   } else if(source.type==='ashby') {
     const url=`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(source.board)}?includeCompensation=true`;
     jobs=parseAshby(JSON.parse(await load(url,source.catalog?24000000:5000000)),source);
@@ -251,30 +253,22 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
     })).filter(Boolean);
   } else if(source.type==='smartrecruiters') {
     const company=encodeURIComponent(source.board);
-    const ids=new Set();
-    let total;
-    for(let offset=0;offset<10000;) {
+    const terms=source.catalog ? queryTerms(searches) : [''];
+    ({jobs,complete,warning,cursor}=await collectQueryPages(source,terms,100,async (term,page,offset)=>{
+      const items=[];
       const url=new URL(`https://api.smartrecruiters.com/v1/companies/${company}/postings?limit=100&offset=${offset}`);
-      if(source.nativeQuery) url.searchParams.set('q',source.nativeQuery);
+      if(term) url.searchParams.set('q',term);
       const data=JSON.parse(await load(url.href));
       if(!Array.isArray(data.content)||!Number.isSafeInteger(data.totalFound)||data.totalFound<0) throw Error('Неожиданный формат SmartRecruiters');
-      if(total!==undefined&&total!==data.totalFound) throw Error('Неожиданный формат: список SmartRecruiters изменился во время обхода');
-      total=data.totalFound;
       for(const post of data.content) {
         if(!post.id||!post.name) throw Error('Неожиданный формат объявления SmartRecruiters');
-        if(ids.has(post.id)) throw Error('Неожиданный формат: повтор страницы SmartRecruiters');
-        ids.add(post.id);
         const loc=post.location||{};
-        jobs.push(normalizeJob({url:`https://jobs.smartrecruiters.com/${company}/${encodeURIComponent(post.id)}`,
+        items.push(normalizeJob({url:`https://jobs.smartrecruiters.com/${company}/${encodeURIComponent(post.id)}`,
           title:post.name,company:post.company?.name||source.board,location:loc.fullLocation||[loc.city,loc.country].filter(Boolean).join(', '),
           countries:loc.country?[loc.country]:[],mode:loc.remote===true?'remote':'',publishedAt:post.releasedDate}));
       }
-      offset+=data.content.length;
-      if(offset===total){complete=true;break;}
-      if(offset>total) break;
-      if(!data.content.length) break;
-    }
-    if(!complete) throw Error('Неожиданный формат пагинации SmartRecruiters');
+      return {jobs:items,total:data.totalFound};
+    }));
   } else if(source.type==='greenhouse') {
     const url=`https://boards-api.greenhouse.io/v1/boards/${source.board}/jobs`;
     const data=JSON.parse(await load(source.boardTitles?url:url+'?content=true',source.catalog?24000000:5000000));
@@ -300,5 +294,5 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
     if(!jobs.length) throw Error('0 распознанных вакансий: проверьте страницу и CSS-селектор');
     if(source.type==='devbg') await enrichDevBg(jobs,loadHtml);
   } else throw Error('Неизвестный тип источника');
-  return {jobs:dedupe(jobs).map(j=>({...j,...(source.catalog?{company:source.name}:{}),source:source.name,sourceId:source.id})),complete,...(warning?{warning}:{}),...(cursor?{cursor}:{})};
+  return {jobs:dedupe(jobs).map(j=>({...j,...(source.catalog?{company:source.name}:{}),source:source.name,sourceId:source.id})),complete,...(warning?{warning}:{}),...(cursor!==undefined?{cursor}:{})};
 }

@@ -1,3 +1,5 @@
+import { isPrivateSource } from './services/visibility.js';
+
 // Public careers sites and their corresponding collection hosts.
 export const boards = {
   ashby:{sites:['jobs.ashbyhq.com'],host:'api.ashbyhq.com'},
@@ -16,6 +18,24 @@ export function boardFromUrl(raw) {
 }
 
 export const validBoard = value => /^[a-z\d][a-z\d._ -]{0,119}$/i.test(value||'') && value.trim()===value;
+
+// Missing region and "global" refer to the same board. Keep EU Lever,
+// different providers, private subscriptions and scoped URLs distinct.
+export function sourceKey(source) {
+  const {type,board,region,url,market,query,selector}=source;
+  const key=[type,isPrivateSource(source)];
+  if(board) key.push(Object.hasOwn(boards,type) ? board.toLowerCase() : board,region||'global');
+  else if(url) {
+    key.push(URL.canParse(url) ? new URL(url).href : url,selector);
+  } else if(type==='adzuna') key.push(market,query);
+  else if(!['email','devbg'].includes(type)) return null;
+  return JSON.stringify(key);
+}
+
+export function sameSource(a,b) {
+  const key=sourceKey(a);
+  return key!==null && key===sourceKey(b);
+}
 export function careerSite(source) {
   if(source.url || !source.board) return source.url;
   const host=source.type==='workable'?'apply.workable.com':source.type==='gem'?'jobs.gem.com':

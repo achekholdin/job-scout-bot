@@ -2,6 +2,8 @@ import robotsParser from 'robots-parser';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { boards } from './boards.js';
+import { HostLimits } from './services/request-policy.js';
+const limits = new HostLimits();
 export const agent = 'PersonalJobScout/1.0';
 const allowed = new Set(['dev.bg','api.adzuna.com',...Object.values(boards).flatMap(board=>[board.host,board.euHost].filter(Boolean)),...(process.env.SOURCE_HOSTS||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean)]);
 export function checkUrl(raw, hosts=allowed) {
@@ -13,8 +15,10 @@ export function checkUrl(raw, hosts=allowed) {
 export async function getText(raw, maxBytes=5000000, hosts=allowed, jsonBody, onRedirect) {
   let u=checkUrl(raw,hosts);
   for(let n=0;n<5;n++) {
+    limits.check(u.hostname);
     const addresses=await lookup(u.hostname,{all:true});
     if(!addresses.length || addresses.some(({address:a})=>!isIP(a) || (isIP(a)===4 ? /^(0|10|127|169\.254|172\.(1[6-9]|2\d|3[01])|192\.168|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])|224|240)\./.test(a) : /^(::|fc|fd|fe[89ab])/i.test(a)))) throw Error('Непубличный сетевой адрес запрещён');
+    await limits.take(u.hostname);
     const options=jsonBody ? {method:'POST',body:JSON.stringify(jsonBody)} : {};
     const r=await fetch(u,{...options,redirect:'manual',headers:{'User-Agent':agent,'Accept':'text/html,application/json',...(jsonBody?{'Content-Type':'application/json'}:{})},signal:AbortSignal.timeout(25000)});
     if([301,302,303,307,308].includes(r.status)) {
@@ -23,7 +27,14 @@ export async function getText(raw, maxBytes=5000000, hosts=allowed, jsonBody, on
       if(onRedirect) await onRedirect(u.href);
       continue;
     }
-    if(!r.ok) {await r.body?.cancel(); throw Error(`HTTP ${r.status}: источник недоступен`);}
+    if(!r.ok) {
+      const error=Error(`HTTP ${r.status}: источник недоступен`);
+      if(r.status===429 || (r.status===503 && r.headers.has('retry-after'))) {
+        error.retryAt=limits.defer(u.hostname,r.headers.get('retry-after'));
+      }
+      await r.body?.cancel();
+      throw error;
+    }
     let size=0; const chunks=[];
     for await(const chunk of r.body) { size+=chunk.length; if(size>maxBytes) throw Error('Ответ источника слишком большой'); chunks.push(chunk); }
     return Buffer.concat(chunks).toString('utf8');
@@ -37,7 +48,8 @@ async function checkRobots(url, hosts) {
   if(!cached || Date.now()-cached.time>3600000) {
     let text;
     try {text=await getText(root,500000,hosts);} catch(e) {
-      if(e.message.startsWith('HTTP 404:')) text=''; else throw Error('Не удалось проверить robots.txt; HTML-загрузка остановлена');
+      if(e.message.startsWith('HTTP 404:')) text='';
+      else throw Object.assign(Error('Не удалось проверить robots.txt; HTML-загрузка остановлена'),{retryAt:e.retryAt});
     }
     cached={time:Date.now(),parser:robotsParser(root,text)}; robotsCache.set(root,cached);
   }

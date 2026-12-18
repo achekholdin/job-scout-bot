@@ -1,12 +1,24 @@
 import { collect } from './sources.js';
 import { Delivery } from './services/delivery.js';
-import { sourceHost } from './boards.js';
+import { sourceHost, sourceKey } from './boards.js';
+import { isPrivateSource } from './services/visibility.js';
+
+// A database created before source normalization can contain multiple IDs for
+// one board. Retain all publication histories, but collect compatible feeds once.
+function collectionKey(source) {
+  const key=sourceKey(source);
+  if (!key || isPrivateSource(source)) return null;
+  const {boardTitles,embedded,maxBytes,titleSelector,locationSelector,descriptionSelector,emptySelector,cursor}=source;
+  return JSON.stringify([key,boardTitles,embedded,maxBytes,titleSelector,locationSelector,descriptionSelector,
+    emptySelector,cursor,source.type==='smartrecruiters' && Boolean(source.catalog)]);
+}
+
 
 export class Engine {
   constructor(store,tg,collector=(source,searches)=>collect(source,undefined,undefined,searches,store.userId),wait) {
     this.store=store;
     this.tg=tg;
-    this.collector=async (source,searches)=>{
+    this.collector=async (source,searches=[])=>{
       if (source.type==='email' && !store.canReadMailbox(source.id)) {
         throw Error('IMAP доступен только владельцу в личном режиме');
       }
@@ -36,6 +48,10 @@ export class Engine {
   async scan(options={}) {
     if(this.busy) return 'Проверка уже идёт.';
     if(!this.hasActiveSearches(options)) return 'Нет активных фильтров. Добавьте или включите поиск.';
+    if(options.manual) {
+      if(this.store.botConfig().manualAfter>Date.now()) return 'Повторная ручная проверка доступна через минуту после запуска предыдущей.';
+      this.store.patchBot({manualAfter:Date.now()+60000});
+    }
     this.busy=true;let total=0, errors=0, mailboxPaused=false;
     const paused = source => {
       if (source.type!=='email' || this.store.canReadMailbox(source.id)) return false;
@@ -44,38 +60,56 @@ export class Engine {
     };
     try {
       const byHost=new Map();
-      for (const source of this.store.all('sources').filter(s=>s.enabled&&(s.nextTry||0)<=Date.now())) {
+      for (const source of this.store.all('sources')) {
+        if (!source.enabled || source.nextTry>Date.now() || (!options.manual && source.refreshAfter>Date.now())) continue;
         let host;
         try {host=sourceHost(source);} catch {host='invalid';}
-        if(!byHost.has(host)) byHost.set(host,[]);
-        byHost.get(host).push(source);
+        if(!byHost.has(host)) byHost.set(host,new Map());
+        const groups=byHost.get(host);
+        const key=collectionKey(source) ?? source.id;
+        if(!groups.has(key)) groups.set(key,[]);
+        groups.get(key).push(source);
       }
       const hosts=byHost.values();
-      const scanSource=async s=>{
-        if(this.stopped || !this.store.get('sources',s.id)?.enabled || paused(s)) return;
-        const plan=this.plan(s,options);
+      const currentSource=s=>{
+        if(this.stopped) return;
+        const current=this.store.get('sources',s.id);
+        if(!current?.enabled || (current.revision||0)!==(s.revision||0) || paused(current)) return;
+        return current;
+      };
+      const scanGroup=async group=>{
+        const source=group.find(currentSource);
+        if(!source) return;
+        const plan=this.plan(source,options);
         if(!plan.length) return;
-        try {
-          const result=await this.collector(s,plan);
-          if(this.stopped || !this.plan(s,options).length) return;
-          const searches=this.store.config().paused && !options.manual ? [] : this.store.all('searches');
-          const current=this.store.get('sources',s.id);
-          if(!current?.enabled||paused(current)) return;
-          const record={...current,...('cursor' in result?{cursor:result.cursor}:{}),failures:0,nextTry:0,lastSuccess:Date.now(),lastCount:result.jobs.length,error:'',warning:result.warning||''};
-          total+=this.store.ingest(result.jobs,record,searches,result.complete).queued;
-        }catch(e) {
-          if(this.stopped || !this.plan(s,options).length) return;
-          const current=this.store.get('sources',s.id);if(!current?.enabled||paused(current)) return;
-          errors++;
-          const failures=(current.failures||0)+1;
-          this.store.recordScanFailure({
-            ...current, failures, error:safeError(e),
-            nextTry:Date.now()+Math.min(1440,30*2**Math.min(failures-1,6))*60000
-          });
+        let result, failure;
+        try { result=await this.collector(source,plan); }
+        catch(error) { failure=error; }
+        if(this.stopped || !this.plan(source,options).length) return;
+        const searches=this.store.config().paused && !options.manual ? [] : this.store.all('searches');
+        for(const entry of group) {
+          const current=currentSource(entry);
+          if(!current) continue; // Removed, disabled or reconfigured during the request.
+          try {
+            if(failure) throw failure;
+            const record={...current,...('cursor' in result?{cursor:result.cursor}:{}),failures:0,nextTry:0,
+              refreshAfter:0,lastSuccess:Date.now(),lastCount:result.jobs.length,error:'',warning:result.warning||''};
+            const jobs=entry.id===source.id ? result.jobs : result.jobs.map(job=>({...job,
+              source:current.name,sourceId:current.id,...(current.catalog ? {company:current.name} : {})}));
+            total+=this.store.ingest(jobs,record,searches,result.complete).queued;
+          } catch(e) {
+            errors++;
+            const failures=(current.failures||0)+1;
+            const backoff=Math.min(1440,30*2**Math.min(failures-1,6))*60000;
+            this.store.recordScanFailure({
+              ...current, failures, error:safeError(e),
+              nextTry:Math.max(Date.now()+backoff,e.retryAt||0)
+            });
+          }
         }
       };
       await Promise.all(Array.from({length:Math.min(3,byHost.size)},async()=>{
-        for(const sources of hosts) for(const source of sources) await scanSource(source);
+        for(const groups of hosts) for(const group of groups.values()) await scanGroup(group);
       }));
       if(this.stopped) return 'Проверка остановлена.';
       this.store.patchBot({nextScan:Date.now()+this.store.botConfig().interval*60000});
