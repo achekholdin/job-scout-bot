@@ -24,11 +24,27 @@ export function canonicalUrl(raw) {
 }
 export const idFor = url => createHash('sha256').update(canonicalUrl(url)).digest('hex').slice(0, 32);
 export const norm = s => String(s || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
-export function phrase(text, term) {
-  const t = norm(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return t && new RegExp(`(?<![\\p{L}\\p{N}])${t}(?![\\p{L}\\p{N}])`, 'u').test(norm(text));
+// Reuse literal, non-global patterns across vacancies. Keep the cache bounded
+// because filters are editable and the process can run for months.
+const patterns = new Map();
+function contains(normalized, term) {
+  let pattern = patterns.get(term);
+  if (!pattern) {
+    const t = norm(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (!t) return false;
+    pattern = new RegExp(`(?<![\\p{L}\\p{N}])${t}(?![\\p{L}\\p{N}])`, 'u');
+    if (patterns.size >= 512) patterns.delete(patterns.keys().next().value);
+    patterns.set(term,pattern);
+  }
+  return pattern.test(normalized);
 }
-export const any = (text, terms) => terms.some(t => phrase(text, t));
+
+export const phrase = (text,term) => contains(norm(text),term);
+export function any(text,terms) {
+  if (!terms.length) return false;
+  const normalized = norm(text);
+  return terms.some(term=>contains(normalized,term));
+}
 const europeanCodes='AD AL AT BA BE BG BY CH CY CZ DE DK EE ES FI FO FR GB GG GI GR HR HU IE IM IS IT JE LI LT LU LV MC MD ME MK MT NL NO PL PT RO RS RU SE SI SJ SK SM TR UA VA XK'.split(' ');
 const eeaCodes='AT BE BG HR CY CZ DK EE FI FR DE GR HU IS IE IT LV LI LT LU MT NL NO PL PT RO SK SI ES SE'.split(' ');
 const countryNames=['en','bg','ru'].map(language=>new Intl.DisplayNames(language,{type:'region'}));
@@ -84,16 +100,19 @@ export function evaluate(job, s) {
   const reasons=[], missing=[];
   const rejected={kind:'excluded',reasons:[],skills:[]};
   if (!s.enabled) return rejected;
-  const text = s.scope === 'all' ? `${job.title} ${job.description || ''}` : job.title;
-  const keyword=s.keywords.find(term=>phrase(job.title,term))||s.keywords.find(term=>phrase(text,term));
-  if(any(text,s.exclude)) return rejected;
-  if(s.role==='qa') {
-    const role=qaTitles.find(term=>phrase(job.title,term));
-    if(!role) return rejected;
+  const title = norm(job.title);
+  let body;
+  const fullText = () => body ??= norm(`${job.title} ${job.description || ''}`);
+  const titleHit = s.keywords.find(term=>contains(title,term));
+  const keyword = titleHit || (s.scope==='all' && s.keywords.find(term=>contains(fullText(),term)));
+  if (s.keywords.length && !keyword) return rejected;
+  if (s.exclude.length && s.exclude.some(term=>contains(s.scope==='all'?fullText():title,term))) return rejected;
+  if (s.role==='qa') {
+    const role = qaTitles.find(term=>contains(title,term));
+    if (!role) return rejected;
     reasons.push(`${role} в названии`);
   }
-  if(s.keywords.length&&!keyword) return rejected;
-  if(keyword) reasons.push(`${keyword} в ${phrase(job.title,keyword)?'названии':'описании'}`);
+  if (keyword) reasons.push(`${keyword} в ${titleHit?'названии':'описании'}`);
   const unknownOk = s.unknown === 'allow';
   if (s.remoteFrom) {
     const eligible=remoteEligibility(job,s.remoteFrom);
@@ -126,7 +145,7 @@ export function evaluate(job, s) {
     if (comparable ? v.max*ratio < s.salaryMin : !unknownOk) return rejected;
   }
   if(missing.length&&!unknownOk) return rejected;
-  const skills=(s.skills||[]).filter(term=>phrase(`${job.title} ${job.description||''}`,term));
+  const skills=(s.skills||[]).filter(term=>contains(fullText(),term));
   return {kind:missing.length?'incomplete':'match',reasons:[...new Set([...reasons,...missing,...skills])],skills};
 }
 

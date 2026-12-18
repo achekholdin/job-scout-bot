@@ -1,5 +1,5 @@
 import { matches, evaluate, quietNow, sleep } from '../core.js';
-import { assess } from '../ai.js';
+import { AssessmentService } from '../ai.js';
 import { jobActions, jobMessage } from '../telegram.js';
 
 function ready(user, now, daily) {
@@ -26,6 +26,7 @@ export class Delivery {
     this.store = store;
     this.tg = tg;
     this.wait = wait;
+    this.ai = new AssessmentService();
     this.nextSlot = 0;
     this.stopped = false;
   }
@@ -73,15 +74,17 @@ export class Delivery {
       if (sent) await this.wait(1100);
       if (this.stopped || !ready(user, new Date(), false) || !lease.renew()) return;
       const before = user.config();
-      const ai = user.role === 'owner' ? await assess(job, before, user.userId) : '';
+      const model = before.ai && this.ai.identity;
+      const ai = await this.ai.assess(job,before,user);
+      if (this.stopped) return;
       await this.slot();
-      if (!ready(user, new Date(), false) || !lease.renew()) return;
-      const current = user.pending().find(item => item.id === job.id);
+      if (this.stopped || !ready(user, new Date(), false) || !lease.renew()) return;
+      const current = user.pendingJob(job.id);
       if (!current) continue;
       const hits = this.matching(user, current);
       if (!hits.length) { user.suppress(job.id); continue; }
       const config = user.config();
-      const sameInput = config.ai && config.profile === before.profile &&
+      const sameInput = config.ai && model === this.ai.identity && config.profile === before.profile &&
         ['title','location','description'].every(key => job[key] === current[key]);
       const reasons = evaluate(current,hits[0]).reasons.join(' · ');
       const text = jobMessage(current,hits.map(search => search.name),

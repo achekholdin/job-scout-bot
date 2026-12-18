@@ -10,15 +10,21 @@ export function createNotificationRepository(db, userId) {
     WHERE n.user_id=? AND n.state='pending' AND (j.owner_id IS NULL OR j.owner_id=n.user_id)`;
   const count = db.prepare('SELECT count(*) n ' + visible);
   const work = db.prepare("SELECT 1 FROM notices WHERE user_id=? AND state IN ('pending','sending') LIMIT 1");
-  const pending = db.prepare(`SELECT j.data,n.searches,
+  const notice = `SELECT j.data,n.searches,
       (SELECT state FROM job_marks WHERE user_id=n.user_id AND job_id=j.id
        AND state IN ('applied','hidden') LIMIT 1) AS action
-    ${visible} AND n.rowid<=? ORDER BY n.created,n.rowid LIMIT 10`);
+    ${visible}`;
+  const pending = db.prepare(notice+' AND n.rowid<=? ORDER BY n.created,n.rowid LIMIT 10');
+  const byJob = db.prepare(notice+' AND n.job_id=?');
 
   return {
     has: id => Boolean(exists.get(userId, id)),
     countPending: () => count.get(userId).n,
     hasWork: () => Boolean(work.get(userId)),
+    pendingJob(id) {
+      const row = byJob.get(userId,id);
+      return row && {...JSON.parse(row.data),action:row.action};
+    },
     add(id, searches, send) {
       if (!allowed.get(id, userId)) return false;
       const state = send ? 'pending' : 'suppressed';

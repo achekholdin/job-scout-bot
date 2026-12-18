@@ -53,11 +53,13 @@ class UserStore {
       const now = Date.now();
       this.#catalogReads = this.#catalogReads.filter(time => time > now - 10000);
       if (this.#catalogReads.length >= 12) throw Error('Слишком много запросов к каталогу. Повторите через 10 секунд.');
+      if (!this.#scope.usage.take('catalog')) throw Error('Дневной лимит каталога исчерпан. Доступ возобновится в 00:00 UTC.');
       this.#catalogReads.push(now);
     }
     return catalog(this.#scope.jobs, search, page, size, query, kind);
   }
   getJob(id) { return this.#scope.jobs.get(id); }
+  usage() { return this.#scope.usage.status(this.role==='owner'?'ai':'catalog'); }
   setJobAction(id, state) { return this.#scope.jobs.setAction(id, state); }
   hideReason(id, reason) { return this.#scope.jobs.hideReason(id, reason); }
   trackedJobs(state, page, size) { return this.#scope.jobs.tracked(state, page, size); }
@@ -79,6 +81,7 @@ class UserStore {
   lastNotice() { return this.#scope.notifications.lastRow(); }
   uncertainCount() { return this.#scope.notifications.countUncertain(); }
   pending(through) { return this.#scope.notifications.pending(through); }
+  pendingJob(id) { return this.#scope.notifications.pendingJob(id); }
   delivered(id) { this.#scope.notifications.delivered(id); }
   suppress(id) { this.#scope.notifications.suppress(id); }
   deliveredDigest(ids, day) {
@@ -103,6 +106,7 @@ export class Store extends UserStore {
   }
 
   get role() { return 'owner'; }
+  reserveAssessment() { return this.#repos.usage.take('ai'); }
   forUser(id) {
     if (id === this.userId) return this;
     const cached = this.#members.get(id);

@@ -136,6 +136,7 @@ export class Engine {
   async stop() {
     this.stopped=true;
     this.delivery.stopped=true;
+    this.delivery.ai.stop();
     await Promise.allSettled([...this.running]);
   }
   async tick() {

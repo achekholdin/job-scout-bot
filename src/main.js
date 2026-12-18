@@ -11,6 +11,7 @@ import { resolve, join } from "node:path";
 import { hostname } from "node:os";
 import { Store } from "./db.js";
 import { OwnershipError } from "./storage.js";
+import { LimitError } from "./repositories/sqlite/usage.js";
 import companies from "./idagent-companies.json" with { type: "json" };
 import { Telegram } from "./telegram.js";
 import { Engine } from "./engine.js";
@@ -81,9 +82,11 @@ try {
     owner,
     confirmOwner,
     timezone: process.env.TIMEZONE || "Europe/Sofia",
+    catalogLimit: process.env.CATALOG_DAILY_LIMIT,
+    aiLimit: process.env.AI_DAILY_LIMIT,
   });
 } catch (error) {
-  console.error(error instanceof OwnershipError ? error.message :
+  console.error(error instanceof OwnershipError || error instanceof LimitError ? error.message :
     "Не удалось открыть, скопировать или обновить базу. Проверьте DATA_DIR, права доступа и свободное место.");
   process.exit(1);
 }

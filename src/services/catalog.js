@@ -1,4 +1,13 @@
 import { evaluate, idFor, matches } from '../core.js';
+import { isDeepStrictEqual } from 'node:util';
+
+// These fields determine evaluate()'s match status. An unchanged active job
+// cannot be a new match, even if a different publication supplied its fields.
+const matchingFields = ['title','description','mode','location','level','salary','countries','remoteCountries'];
+function mayHaveNewMatches(job, previous) {
+  return !previous || previous.active === false ||
+    matchingFields.some(field=>!isDeepStrictEqual(job[field],previous[field]));
+}
 
 const detailFields = ['mode','location','description','company','salary','remoteCountries'];
 const mergedFields = ['company','location','description','mode','level','salary','publishedAt',
@@ -116,7 +125,7 @@ export function ingest({sources, jobs, notifications, transaction}, items, sourc
       const {job, previous} = refreshJob(jobs, id, enabled, seenAt);
       if (!job) continue;
       if (!previous) added++;
-      if (seen.has(id)) {
+      if (seen.has(id) && mayHaveNewMatches(job,previous)) {
         for (const queue of queues) enqueue(queue, job, previous, current.initialized);
       }
     }
@@ -132,20 +141,27 @@ export function ingest({sources, jobs, notifications, transaction}, items, sourc
 export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'match') {
   const results = [];
   const offset = (page - 1) * size;
-  const rankBySkills = Boolean(search.skills?.length);
+  const buckets = search.skills?.length ? Array.from({length:search.skills.length+1},()=>[]) : null;
+  const limit = offset + size + 1;
   const filter = {...search, enabled: true};
   let skip = offset;
   for (const job of jobs.visible(query)) {
     if (job.active === false) continue;
     const evaluation = evaluate(job, filter);
     if (evaluation.kind !== kind) continue;
-    if (!rankBySkills) {
-      if (skip > 0) { skip--; continue; }
-      if (results.length === size) return {jobs: results, hasMore: true};
+    if (buckets) {
+      // Scores are small integers. Preserve the repository order for ties
+      // and only retain enough entries per score to satisfy this page.
+      const bucket = buckets[evaluation.skills.length];
+      if (bucket.length < limit) bucket.push({...job,evaluation});
+      if (buckets.at(-1).length === limit) break;
+      continue;
     }
+    if (skip > 0) { skip--; continue; }
+    if (results.length === size) return {jobs: results, hasMore: true};
     results.push({...job, evaluation});
   }
-  if (!rankBySkills) return {jobs: results, hasMore: false};
-  results.sort((a, b) => b.evaluation.skills.length - a.evaluation.skills.length);
-  return {jobs: results.slice(offset, offset + size), hasMore: results.length > offset + size};
+  if (!buckets) return {jobs: results, hasMore: false};
+  const ranked = buckets.reverse().flat();
+  return {jobs: ranked.slice(offset, offset + size), hasMore: ranked.length > offset + size};
 }

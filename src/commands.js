@@ -105,6 +105,10 @@ function notificationPanel(user,replies) {
   const state=!user.deliveryEnabled?'выключены':c.paused?'на паузе':mode;
   const lines=[`Уведомления: ${state}`,`Часовой пояс: ${c.timezone}`,`Тихие часы: ${c.quiet}`,
     `В очереди: ${user.stats().pending}`];
+  if(user.role==='member') {
+    const {used,limit}=user.usage();
+    lines.push(`Обращения к каталогу за сутки: ${used}/${limit}. Сброс в 00:00 UTC.`);
+  }
   if(!user.deliveryEnabled) lines.push('При включении — до 10 свежих совпадений, затем новые вакансии. Ключевые слова могут передаваться сайтам работодателей.');
   if(c.deliveryError==='blocked') lines.push('Telegram отклонил отправку. Для возобновления используйте /resume.');
   if(c.deliveryError==='rejected') lines.push('Telegram отклонил сообщение. Проверьте вакансии через /find.');
@@ -675,6 +679,9 @@ class Conversation {
       else if(cmd==='status') {
         const c=this.store.config(), stat=this.store.stats();
         out=`Job Scout ${build.version}\nПауза: ${c.paused}; проверка: ${this.engine.busy?'идёт':'ожидает'}\nИнтервал: ${this.store.botConfig().interval} мин; пояс: ${c.timezone}\nТихие часы: ${c.quiet}; ИИ: ${c.ai}\nВ базе: ${stat.jobs}; в очереди: ${stat.pending}\n`;
+        const {used,limit}=this.store.usage();
+        out+=`Вызовы ИИ за сутки: ${used}/${limit}. Сброс в 00:00 UTC.\n`;
+        if(this.engine.delivery?.ai?.retryAt>Date.now()) out+='ИИ временно недоступен. Вакансии приходят без оценки.\n';
         if(this.botId) {
           const counts=this.store.updates.counts(this.botId);
           out+=`Журнал команд • ошибок: ${counts.failed||0}, неподтверждённых ответов: ${counts.uncertain||0}\n`;
