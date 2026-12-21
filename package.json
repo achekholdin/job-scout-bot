@@ -1,6 +1,6 @@
 {
   "name": "telegram-job-scout",
-  "version": "3.0.11",
+  "version": "3.0.12",
   "private": true,
   "type": "module",
   "description": "Personal Telegram job monitor with configurable searches and optional local AI",
@@ -12,6 +12,7 @@
     "setup": "node scripts/setup.js",
     "test": "node --test",
     "pilot": "node scripts/pilot.js",
+    "pilot:100": "node scripts/pilot-100.js",
     "check": "node scripts/check.js",
     "check:idagent": "node scripts/check-idagent.js",
     "demo": "node scripts/demo.js"
