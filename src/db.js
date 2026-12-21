@@ -2,6 +2,7 @@ import { openSqliteRepositories } from './repositories/sqlite/index.js';
 import { withDeliveryLease } from './services/delivery-lease.js';
 import { catalog, ingest, removeSource, seedDelivery } from './services/catalog.js';
 import { createDialogs } from './services/dialogs.js';
+import { PilotMetrics } from './services/metrics.js';
 
 // Commands only receive the interface for their authenticated role.
 class UserStore {
@@ -82,6 +83,7 @@ class UserStore {
   uncertainCount() { return this.#scope.notifications.countUncertain(); }
   pending(through) { return this.#scope.notifications.pending(through); }
   pendingJob(id) { return this.#scope.notifications.pendingJob(id); }
+  oldestPending() { return this.#scope.notifications.oldestPending(); }
   delivered(id) { this.#scope.notifications.delivered(id); }
   suppress(id) { this.#scope.notifications.suppress(id); }
   deliveredDigest(ids, day) {
@@ -96,6 +98,7 @@ class UserStore {
 }
 
 export class Store extends UserStore {
+  metrics = new PilotMetrics();
   #repos;
   #members = new Map();
 
@@ -129,7 +132,8 @@ export class Store extends UserStore {
   }
 
   get backupPath() { return this.#repos.backupPath; }
-  close() { this.#repos.close(); }
+  close() { this.metrics.stop(); this.#repos.close(); }
+  queueSnapshot(botId,currentId) { return this.#repos.monitoring(botId,currentId); }
 
   botConfig() { return this.#repos.settings.botConfig(); }
   get updates() { return this.#repos.updates; }

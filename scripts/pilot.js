@@ -52,20 +52,79 @@ try {
   }};
   const engine = new Engine(store,tg);
   const worker = new UpdateProcessor(store,new Commands(store,tg,engine),tg,123);
-  const start = performance.now();
-  worker.receive(ids.map((id,i)=>({update_id:i+1,message:{
-    text:'/find',chat:{id,type:'private'},from:{id},
-  }})));
-  // Pump immediately to measure local processing without the polling interval.
-  for (let round=0; round<10 && received.size<ids.length; round++) {
-    worker.pump();
-    await Promise.all(worker.running.values());
-    await setImmediate();
+  let start;
+  async function findBatch(offset) {
+    received.clear();
+    start = performance.now();
+    worker.receive(ids.map((id,i)=>({update_id:offset+i+1,message:{
+      text:'/find',chat:{id,type:'private'},from:{id},
+    }})));
+    // Pump immediately to measure local processing without the polling interval.
+    for (let round=0; round<10 && received.size<ids.length; round++) {
+      worker.pump();
+      await Promise.all(worker.running.values());
+      await setImmediate();
+    }
+    assert.equal(received.size,ids.length);
+    const times = [...received.values()].sort((a,b)=>a-b);
+    return {findP50Ms:Math.round(times[4]),findP95Ms:Math.round(times[9])};
   }
+  Object.assign(timings,await findBatch(0));
+  const metrics = store.metrics.snapshot();
+  const queues = store.queueSnapshot('123');
+  assert.equal(metrics.commands.count,ids.length);
+  assert.equal(metrics.commandErrors,0);
+  assert.equal(queues.commands.length,0);
+
+  // Use the real delivery rate limits. Only the source and Telegram are local doubles.
+  const arrivals = Array.from({length:10},(_,i)=>normalizeJob({
+    url:'https://example.org/new/'+i,title:'QA Engineer Pilot '+i,description:'SQL',
+  }));
+  const sent = new Map(ids.map(id=>[String(id),[]]));
+  const delivery = new Engine(store,{async send(to,text) {
+    sent.get(String(to)).push(text.match(/QA Engineer Pilot \d+/)?.[0]);
+    return {message_id:sent.get(String(to)).length};
+  }},async()=>({jobs:[...jobs,...arrivals],complete:true}));
+  function snapshot() {
+    const {notices,bytes} = store.queueSnapshot('123');
+    const {rss,cpuPercent,lastScan} = store.metrics.snapshot();
+    return {pending:notices.reduce((sum,row)=>sum+row.n,0),
+      oldestMs:notices.length?Date.now()-notices[0].oldest:null,
+      rssMiB:Math.round(rss/1048576),sqliteMiB:Math.round(bytes/1048576*10)/10,
+      meanCpuPercent:Math.round(cpuPercent),scanMs:Math.round(lastScan)};
+  }
+  const hour = new Date().getUTCHours();
+  const utc = delta=>String((hour+delta+24)%24).padStart(2,'0')+':00';
+  for (const user of store.recipients())
+    user.configureDelivery({timezone:'UTC',quiet:utc(-1)+'-'+utc(2)});
+  store.metrics.start();
+  await delivery.scan();
+  await delivery.deliver();
+  const quiet = snapshot();
+  assert.equal(quiet.pending,100);
+  for (const messages of sent.values()) assert.equal(messages.length,0);
+  for (const user of store.recipients()) user.configureDelivery({quiet:'off'});
+  const release = performance.now();
+  const draining = delivery.deliver();
+  const duringDelivery = await findBatch(ids.length);
+  await draining;
+  const drainMs = Math.round(performance.now()-release);
   await worker.stop();
-  assert.equal(received.size,ids.length);
-  const times = [...received.values()].sort((a,b)=>a-b);
-  timings.findP50Ms = Math.round(times[4]);
-  timings.findP95Ms = Math.round(times[9]);
-  console.log(JSON.stringify({node:process.version,chats:ids.length,jobs:jobs.length,...timings}));
+  await delivery.scan();
+  await delivery.deliver();
+  store.metrics.stop();
+  const after = snapshot();
+  const result = store.metrics.snapshot();
+  const expected = arrivals.map(job=>job.title).sort();
+  for (const messages of sent.values()) assert.deepEqual(messages.sort(),expected);
+  assert.equal(after.pending,0);
+  assert.equal(result.instant.count,100);
+  assert.equal(result.commands.count,20);
+  assert.equal(result.scans.count,2);
+  assert.equal(result.source.errors+result.commandErrors+result.deliveryErrors,0);
+  assert.equal(store.queueSnapshot('123').commands.length,0);
+  console.log(JSON.stringify({node:process.version,chats:ids.length,jobs:jobs.length,...timings,
+    quiet,duringDelivery,after,drainMs,noticeMs:result.instant,loopMs:result.loop,
+    confirmedReplies:result.commands.count,commandErrors:result.commandErrors,deliveryErrors:result.deliveryErrors,
+    rssMiB:Math.round(metrics.rss/1048576),sqliteMiB:Math.round(queues.bytes/1048576*10)/10}));
 } finally { store.close(); }

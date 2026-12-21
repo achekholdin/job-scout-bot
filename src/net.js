@@ -29,6 +29,7 @@ export async function getText(raw, maxBytes=5000000, hosts=allowed, jsonBody, on
     }
     if(!r.ok) {
       const error=Error(`HTTP ${r.status}: источник недоступен`);
+      error.status=r.status;
       if(r.status===429 || (r.status===503 && r.headers.has('retry-after'))) {
         error.retryAt=limits.defer(u.hostname,r.headers.get('retry-after'));
       }
@@ -49,7 +50,7 @@ async function checkRobots(url, hosts) {
     let text;
     try {text=await getText(root,500000,hosts);} catch(e) {
       if(e.message.startsWith('HTTP 404:')) text='';
-      else throw Object.assign(Error('Не удалось проверить robots.txt; HTML-загрузка остановлена'),{retryAt:e.retryAt});
+      else throw Object.assign(Error('Не удалось проверить robots.txt; HTML-загрузка остановлена'),{retryAt:e.retryAt,status:e.status});
     }
     cached={time:Date.now(),parser:robotsParser(root,text)}; robotsCache.set(root,cached);
   }

@@ -1,6 +1,20 @@
 export class Telegram {
-  constructor(token,fetcher=fetch) {this.token=token;this.fetcher=fetcher;}
+  constructor(token,fetcher=fetch,metrics) {this.token=token;this.fetcher=fetcher;this.metrics=metrics;}
   async call(method,data={}) {
+    try {
+      const result=await this.request(method,data);
+      if (this.metrics) this.metrics.telegram.calls++;
+      return result;
+    } catch (error) {
+      if (this.metrics && !(method==='getUpdates' && this.pollController?.signal.aborted)) {
+        this.metrics.telegram.calls++;
+        this.metrics.telegram.errors++;
+        if (error.status===429) this.metrics.telegram.limited++;
+      }
+      throw error;
+    }
+  }
+  async request(method,data) {
     let r;
     if(method==='getUpdates') this.pollController=new AbortController();
     const timeout=AbortSignal.timeout(method==='getUpdates'?40000:20000);
@@ -32,7 +46,7 @@ export const menu={inline_keyboard:[
   [{text:'Источники',callback_data:'sources'},{text:'Статус',callback_data:'status'}],
   [{text:'Добавить компанию',callback_data:'addcompany'},{text:'Статистика за неделю',callback_data:'coverage'}],
   [{text:'Проверить сейчас',callback_data:'scan'},{text:'Пауза / запуск',callback_data:'toggle'}],
-  [{text:'Помощь',callback_data:'help'}]
+  [{text:'Мониторинг',callback_data:'metrics'},{text:'Помощь',callback_data:'help'}]
 ]};
 export const jobActions = j => ({inline_keyboard:[[
   {text:'Сохранить',callback_data:`job saved ${j.id}`},

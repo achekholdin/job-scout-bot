@@ -97,7 +97,8 @@ if (action === "--bind-owner") {
 }
 if (store.backupPath) console.log("Личные источники изолированы. Копия до переноса:", store.backupPath);
 store.installCompanySources(companies);
-const tg = new Telegram(token),
+store.metrics.start();
+const tg = new Telegram(token,fetch,store.metrics),
   engine = new Engine(store, tg),
   commands = new Commands(store, tg, engine);
 let stopped = false;
@@ -126,6 +127,7 @@ try {
     commands: [
       ...commonCommands,
       { command: "status", description: "Состояние источников" },
+      { command: "metrics", description: "Очереди, задержки и ошибки" },
       { command: "scan", description: "Проверить вакансии" },
       { command: "users", description: "Участники и доступ" },
       { command: "allow", description: "Выдать доступ по Telegram ID" },

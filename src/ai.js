@@ -62,18 +62,22 @@ export class AssessmentService {
     if (!url) return 'Оценка пропущена. Проверьте локальный адрес OLLAMA_URL.';
     const body=request(job,config.profile,this.model);
     const key=createHash('sha256').update(JSON.stringify([user.userId,job.id,url,body])).digest('hex');
-    if (this.cache.has(key)) return this.cache.get(key);
+    if (this.cache.has(key)) {
+      user.metrics.aiCached++;
+      return this.cache.get(key);
+    }
     if (this.active?.key===key) return this.active.promise;
     if (this.active || Date.now()<this.retryAt) return unavailable;
     if (!user.reserveAssessment()) return 'Дневной лимит ИИ исчерпан. Вакансия отправлена без оценки.';
     const controller=new AbortController();
-    const promise=this.run(url,body,key,controller);
+    const promise=this.run(url,body,key,controller,user.metrics);
     this.active={key,controller,promise};
     try { return await promise; }
     finally { this.active=null; }
   }
 
-  async run(url,body,key,controller) {
+  async run(url,body,key,controller,metrics) {
+    const start=performance.now();
     const {signal}=controller;
     const timer=setTimeout(()=>controller.abort(),this.timeoutMs);
     const aborted=new Promise((_,reject)=>{
@@ -86,9 +90,13 @@ export class AssessmentService {
       this.retryAt=0;
       return text;
     } catch {
+      metrics.aiErrors++;
       this.retryAt=Date.now()+5*60000;
       return unavailable;
-    } finally { clearTimeout(timer); }
+    } finally {
+      clearTimeout(timer);
+      metrics.ai.record(performance.now()-start);
+    }
   }
 
   stop() { this.active?.controller.abort(); }

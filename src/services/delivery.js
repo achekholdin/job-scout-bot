@@ -46,11 +46,13 @@ export class Delivery {
     return user.all('searches').filter(search => matches(job, search));
   }
 
-  async send(user, lease, ids, text, markup, changes = {}) {
+  async send(user, lease, jobs, text, markup, changes = {}) {
+    const ids=jobs.map(job=>job.id);
     if (this.stopped || !lease.begin(ids)) return false;
     try {
       await this.tg.send(user.userId, text, markup);
     } catch (error) {
+      this.store.metrics.deliveryErrors++;
       // A timeout does not tell us whether Telegram accepted the message.
       if (error.uncertain) {
         lease.finish(ids, 'uncertain', {deliveryError:'uncertain'});
@@ -63,7 +65,11 @@ export class Delivery {
       }
       return false;
     }
-    return lease.finish(ids, 'sent', {deliveryError:null, ...changes});
+    if (!lease.finish(ids, 'sent', {deliveryError:null, ...changes})) return false;
+    const timing=changes.digestBatch ? this.store.metrics.daily : this.store.metrics.instant;
+    const now=Date.now();
+    for (const job of jobs) timing.record(now-job.queuedAt);
+    return true;
   }
 
   async instant(user, lease) {
@@ -89,7 +95,7 @@ export class Delivery {
       const reasons = evaluate(current,hits[0]).reasons.join(' · ');
       const text = jobMessage(current,hits.map(search => search.name),
         [reasons, sameInput && ai].filter(Boolean).join('\n'));
-      if (!await this.send(user,lease,[job.id],text,jobActions(current))) return;
+      if (!await this.send(user,lease,[current],text,jobActions(current))) return;
       sent = true;
     }
   }
@@ -110,7 +116,7 @@ export class Delivery {
       if (page) await this.wait(1100);
       await this.slot();
       if (this.stopped || !ready(user,clock(),true) || !lease.renew() || localDay(user.config(),clock()) !== day) return;
-      const ids = [];
+      const jobs = [];
       let text = 'Ежедневная подборка';
       for (const job of user.pending(batch.through)) {
         const hits = this.matching(user,job);
@@ -119,13 +125,13 @@ export class Delivery {
         const names = hits.map(s=>s.name).join(', ').slice(0,160);
         const link = [job.applyUrl,job.url].find(url => url && url.length <= 3500) || '/find';
         const item = `\n\n${job.title.slice(0,125)}${label}\n${names}\n${link}`;
-        if (text.length + item.length > 3900 && ids.length) break;
+        if (text.length + item.length > 3900 && jobs.length) break;
         text += item;
-        ids.push(job.id);
+        jobs.push(job);
       }
-      if (ids.length) {
+      if (jobs.length) {
         batch = {...batch, sent:true};
-        if (!await this.send(user,lease,ids,text,undefined,{digestBatch:batch})) return;
+        if (!await this.send(user,lease,jobs,text,undefined,{digestBatch:batch})) return;
         if (!lease.renew()) return;
       }
       if (!user.pending(batch.through).length) {

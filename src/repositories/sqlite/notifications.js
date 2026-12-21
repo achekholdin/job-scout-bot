@@ -10,7 +10,8 @@ export function createNotificationRepository(db, userId) {
     WHERE n.user_id=? AND n.state='pending' AND (j.owner_id IS NULL OR j.owner_id=n.user_id)`;
   const count = db.prepare('SELECT count(*) n ' + visible);
   const work = db.prepare("SELECT 1 FROM notices WHERE user_id=? AND state IN ('pending','sending') LIMIT 1");
-  const notice = `SELECT j.data,n.searches,
+  const oldest = db.prepare('SELECT min(n.created) oldest ' + visible);
+  const notice = `SELECT j.data,n.searches,n.created,
       (SELECT state FROM job_marks WHERE user_id=n.user_id AND job_id=j.id
        AND state IN ('applied','hidden') LIMIT 1) AS action
     ${visible}`;
@@ -20,10 +21,11 @@ export function createNotificationRepository(db, userId) {
   return {
     has: id => Boolean(exists.get(userId, id)),
     countPending: () => count.get(userId).n,
+    oldestPending: () => oldest.get(userId).oldest,
     hasWork: () => Boolean(work.get(userId)),
     pendingJob(id) {
       const row = byJob.get(userId,id);
-      return row && {...JSON.parse(row.data),action:row.action};
+      return row && {...JSON.parse(row.data),action:row.action,queuedAt:row.created};
     },
     add(id, searches, send) {
       if (!allowed.get(id, userId)) return false;
@@ -33,7 +35,7 @@ export function createNotificationRepository(db, userId) {
     pending(through = Number.MAX_SAFE_INTEGER) {
       return pending.all(userId, through).map(row => {
         const reasons = JSON.parse(row.searches);
-        return {...JSON.parse(row.data), action: row.action,
+        return {...JSON.parse(row.data), action: row.action, queuedAt:row.created,
           searches: reasons.map(hit => typeof hit === 'string' ? hit : hit.name),
           searchIds: reasons.map(hit => hit.id).filter(Number.isInteger)};
       });

@@ -19,7 +19,7 @@ export function createUpdateRepository(db, {settings,transaction}) {
   const cursor = db.prepare('SELECT next_id FROM telegram_offsets WHERE bot_id=?');
   const insert = db.prepare(`INSERT INTO telegram_updates(bot_id,update_id,user_id,state,payload,created)
     VALUES(?,?,?,'queued',?,?) ON CONFLICT(bot_id,update_id) DO NOTHING`);
-  const ready = db.prepare(`SELECT bot_id,update_id,user_id,state,attempts,payload
+  const ready = db.prepare(`SELECT bot_id,update_id,user_id,state,attempts,payload,created
     FROM telegram_updates t WHERE bot_id=? AND payload IS NOT NULL
     AND state IN ('queued','reply') AND retry_at<=?
     AND NOT EXISTS (SELECT 1 FROM telegram_updates p WHERE p.bot_id=t.bot_id
@@ -84,9 +84,10 @@ export function createUpdateRepository(db, {settings,transaction}) {
         .run(row.bot_id,row.update_id,row.payload,Date.now()).changes===1;
     },
     confirm(row, plan, session) {
-      transaction(()=>{
-        if (!savePlan(row,plan)) return;
+      return transaction(()=>{
+        if (!savePlan(row,plan)) return false;
         if (!plan.items.length && plan.dialog) session.save(plan.dialog);
+        return !plan.items.length;
       });
     },
     cancel: row=>move(row,'cancelled'),

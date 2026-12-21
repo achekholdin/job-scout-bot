@@ -47,7 +47,8 @@ export class UpdateProcessor {
     if (row.state==='queued') {
       try {
         let applied = false;
-        await this.commands.handle(JSON.parse(row.payload),work=>{
+        const update={...JSON.parse(row.payload),update_id:row.update_id};
+        await this.commands.handle(update,work=>{
           const plan = this.repo.apply(row,work);
           applied = !plan?.board;
           return plan;
@@ -61,8 +62,8 @@ export class UpdateProcessor {
     }
     let plan;
     try { plan = JSON.parse(row.payload); }
-    catch { return this.repo.fail(row,'failed'); }
-    if (!plan?.items?.length) return this.repo.fail(row,'failed');
+    catch { return this.failure(row,{permanent:true}); }
+    if (!plan?.items?.length) return this.failure(row,{permanent:true});
     if (!this.repo.begin(row)) return;
     const sending = {...row,state:'sending'};
     let result;
@@ -73,17 +74,19 @@ export class UpdateProcessor {
     }
     try {
       confirmReply(plan,result);
-      await user.withDialog(user.userId,session=>this.repo.confirm(sending,plan,session));
+      const done=await user.withDialog(user.userId,session=>this.repo.confirm(sending,plan,session));
+      if (done) this.store.metrics.commands.record(Date.now()-row.created);
     } catch {
       // Telegram already accepted the reply. A local write failure must
       // never put that message back on the wire.
-      this.repo.fail(sending,'uncertain');
+      this.failure(sending,{uncertain:true});
     }
   }
 
   failure(row,error={}) {
+    this.store.metrics.commandErrors++;
     if (error.uncertain) return this.repo.fail(row,'uncertain');
-    if (row.attempts>=2 || (error.status>=400 && error.status<500 && error.status!==429)) {
+    if (error.permanent || row.attempts>=2 || (error.status>=400 && error.status<500 && error.status!==429)) {
       return this.repo.fail(row,'failed');
     }
     const seconds = Math.max(2 ** row.attempts, Number(error.retryAfter) || 0);

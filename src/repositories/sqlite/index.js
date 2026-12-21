@@ -9,6 +9,7 @@ import { createSessionRepository } from './sessions.js';
 import { createUserRepository } from './users.js';
 import { createUpdateRepository } from './updates.js';
 import { createUsageRepository } from './usage.js';
+import { createMonitoringRepository } from './monitoring.js';
 
 // All repositories in a transaction share this connection. No I/O awaits
 // or network calls belong inside a synchronous SQLite transaction.
@@ -56,6 +57,7 @@ export function openSqliteRepositories(path, {owner: userId, timezone, confirmOw
     return {
       ...root,
       updates: createUpdateRepository(db, root),
+      monitoring: createMonitoringRepository(db,path),
       backupPath,
       users,
       member: id => users.active(id) ? personal(id) : null,

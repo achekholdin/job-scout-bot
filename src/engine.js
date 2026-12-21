@@ -22,7 +22,11 @@ export class Engine {
       if (source.type==='email' && !store.canReadMailbox(source.id)) {
         throw Error('IMAP доступен только владельцу в личном режиме');
       }
-      return collector(source,searches);
+      try { return await collector(source,searches); }
+      catch(error) {
+        if (error.status===429) store.metrics.source.limited++;
+        throw error;
+      }
     };
     this.busy=false;
     this.delivery=new Delivery(store,tg,wait);
@@ -52,7 +56,9 @@ export class Engine {
       if(this.store.botConfig().manualAfter>Date.now()) return 'Повторная ручная проверка доступна через минуту после запуска предыдущей.';
       this.store.patchBot({manualAfter:Date.now()+60000});
     }
-    this.busy=true;let total=0, errors=0, mailboxPaused=false;
+    this.busy=true;let total=0, errors=0, mailboxPaused=false, completed=false;
+    const metrics=this.store.metrics;
+    metrics.beginScan();
     const paused = source => {
       if (source.type!=='email' || this.store.canReadMailbox(source.id)) return false;
       mailboxPaused=true;
@@ -97,8 +103,12 @@ export class Engine {
             const jobs=entry.id===source.id ? result.jobs : result.jobs.map(job=>({...job,
               source:current.name,sourceId:current.id,...(current.catalog ? {company:current.name} : {})}));
             total+=this.store.ingest(jobs,record,searches,result.complete).queued;
+            metrics.source.success++;
+            if (!result.complete) metrics.source.partial++;
+            if (result.warning) metrics.source.warnings++;
           } catch(e) {
             errors++;
+            metrics.source.errors++;
             const failures=(current.failures||0)+1;
             const backoff=Math.min(1440,30*2**Math.min(failures-1,6))*60000;
             this.store.recordScanFailure({
@@ -114,8 +124,9 @@ export class Engine {
       if(this.stopped) return 'Проверка остановлена.';
       this.store.patchBot({nextScan:Date.now()+this.store.botConfig().interval*60000});
       const note=mailboxPaused?' Сбор почты IMAP приостановлен на время доступа участников.':'';
+      completed=true;
       return `Проверка завершена. Новых совпадений в очереди: ${total}. Ошибок источников: ${errors}. Подробности: /status${note}`;
-    }finally{this.busy=false;}
+    }finally{this.busy=false;metrics.endScan(completed);}
   }
   async deliverDigest(config, now=new Date()) {
     if(config.deliveryMode==='daily') await this.delivery.run(this.store,()=>now);
@@ -126,6 +137,7 @@ export class Engine {
       try {
         await this.delivery.run(user);
       } catch {
+        this.store.metrics.deliveryErrors++;
         console.error('Ошибка обработки персональной очереди.');
       }
     });

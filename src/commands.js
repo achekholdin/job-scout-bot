@@ -1,4 +1,5 @@
 import { Replies, confirmReply, sendReply } from './services/replies.js';
+import { duration, metricsReport } from './services/metrics.js';
 import { dialogAction, dialogKeyboard } from './services/dialogs.js';
 import { resolveUser, permitted, manageAccess } from './services/access.js';
 import { defaultSearch, list, evaluate, matches } from './core.js';
@@ -56,6 +57,7 @@ export const help=`Команды (значения без угловых ско
 /notifications — моя очередь и режим доставки
 /scan — проверить сейчас (с учётом backoff источников)
 /status [страница] — ошибки и очередь
+/metrics — задержки, очереди и ресурсы
 /version — версия бота
 /find ID [страница] [слова] — поиск по каталогу
 /preview ID — первая страница каталога
@@ -105,6 +107,8 @@ function notificationPanel(user,replies) {
   const state=!user.deliveryEnabled?'выключены':c.paused?'на паузе':mode;
   const lines=[`Уведомления: ${state}`,`Часовой пояс: ${c.timezone}`,`Тихие часы: ${c.quiet}`,
     `В очереди: ${user.stats().pending}`];
+  const oldest=user.oldestPending();
+  if(oldest!=null) lines.push('Самая старая вакансия ждёт '+duration(Date.now()-oldest)+'.');
   if(user.role==='member') {
     const {used,limit}=user.usage();
     lines.push(`Обращения к каталогу за сутки: ${used}/${limit}. Сброс в 00:00 UTC.`);
@@ -215,7 +219,7 @@ export class Commands {
           save(state){ plan.dialog=state; },
           finishDraft:search=>session.finishDraft(search),
         };
-        const conversation=new Conversation({store,replies:plan,engine,botId},dialog);
+        const conversation=new Conversation({store,replies:plan,engine,botId,updateId:update.update_id},dialog);
         const result=conversation.handle({...msg,text},cb,validation);
         if(result?.board) return result;
         if(plan.clear) session.clear();
@@ -251,8 +255,8 @@ export class Commands {
 
 // One handler per accepted update. Only the current prompt survives in SQLite.
 class Conversation {
-  constructor({store,replies,engine,botId},session) {
-    Object.assign(this,{store,replies,engine,botId,session});
+  constructor({store,replies,engine,botId,updateId},session) {
+    Object.assign(this,{store,replies,engine,botId,updateId,session});
   }
 
   get draft() { return this.session.state?.draft; }
@@ -675,6 +679,9 @@ class Conversation {
         if(page>1) rows.push([button('Назад',`${cmd} ${page-1}`)]);
         if(jobs.length===5&&this.store.trackedJobs(cmd,page+1,5).length) rows.push([button('Дальше',`${cmd} ${page+1}`)]);
         return this.replies.send(jobs.map(job=>`${job.title}${job.active===false?' (закрыта)':''}\n${job.applyUrl||job.url}`).join('\n\n')||'Список пока пуст.',rows.length?keyboard(...rows):undefined);
+      }
+      else if(cmd==='metrics') {
+        out=metricsReport(this.store.metrics.snapshot(),this.store.queueSnapshot(this.botId,this.updateId));
       }
       else if(cmd==='status') {
         const c=this.store.config(), stat=this.store.stats();
