@@ -125,6 +125,7 @@ try {
   assert.equal(store.queueSnapshot('123').commands.length,0);
   console.log(JSON.stringify({node:process.version,chats:ids.length,jobs:jobs.length,...timings,
     quiet,duringDelivery,after,drainMs,noticeMs:result.instant,loopMs:result.loop,
+    writeWaitMs:result.writeWait,writeDurationMs:result.writeDuration,writeStartErrors:result.writeStartErrors,
     confirmedReplies:result.commands.count,commandErrors:result.commandErrors,deliveryErrors:result.deliveryErrors,
     rssMiB:Math.round(metrics.rss/1048576),sqliteMiB:Math.round(queues.bytes/1048576*10)/10}));
 } finally { store.close(); }

@@ -4,6 +4,7 @@ import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Store} from '../src/db.js';
+import {openSqliteRepositories} from '../src/repositories/sqlite/index.js';
 import {Engine} from '../src/engine.js';
 import {Commands} from '../src/commands.js';
 import {Telegram} from '../src/telegram.js';
@@ -50,6 +51,23 @@ test('the last 512 samples determine percentiles, the total covers the entire pr
   assert.equal(metrics.timer,null);
 });
 
+test('SQLite measures outer writes once, including rolled back work and member transactions',t=>{
+  const metrics = new PilotMetrics();
+  const repos = openSqliteRepositories(':memory:',{owner:'42'},metrics);
+  t.after(()=>repos.close());
+  repos.transaction(()=>{
+    repos.users.allow('43');
+    repos.transaction(()=>{});
+  });
+  assert.throws(()=>repos.member('43').transaction(()=>{ throw Error('abort'); }),/abort/);
+  const data = metrics.snapshot();
+  for (const timing of [data.writeWait,data.writeDuration]) {
+    assert.equal(timing.count,2);
+    assert.ok(timing.p50>=0 && timing.p95>=timing.p50);
+  }
+  assert.equal(data.writeStartErrors,0);
+});
+
 test('metrics exclude their own request and do not expose personal data or grant members access',async t=>{
   const {store,worker,step,commands,sent,ingest}=setup(t);
   const id=710928315;
@@ -67,7 +85,8 @@ test('metrics exclude their own request and do not expose personal data or grant
   assert.match(report,/Команды и ответы — 1/);
   assert.match(report,/Вакансии — 2/);
   assert.match(report,/На паузе — 1.*подборках — 1/);
-  assert.match(report,/SQLite/);
+  assert.match(report,/Начало записи SQLite — .*всего/);
+  assert.match(report,/Транзакции SQLite — .*всего/);
   assert.doesNotMatch(report,/confidential|710928315|example\.org/i);
   assert.ok(report.length<4000);
   assert.equal(member.queueSnapshot,undefined);

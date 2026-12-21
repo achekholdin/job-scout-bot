@@ -13,10 +13,21 @@ import { createMonitoringRepository } from './monitoring.js';
 
 // All repositories in a transaction share this connection. No I/O awaits
 // or network calls belong inside a synchronous SQLite transaction.
-function transaction(db, work) {
+function transaction(db, work, metrics) {
   // A journal entry can wrap an existing operation such as finishDraft.
   const nested = db.isTransaction;
-  db.exec(nested ? 'SAVEPOINT operation' : 'BEGIN IMMEDIATE');
+  let acquired;
+  if (nested) db.exec('SAVEPOINT operation');
+  else {
+    const start = performance.now();
+    try {
+      db.exec('BEGIN IMMEDIATE');
+    } finally {
+      acquired = performance.now();
+      metrics?.writeWait.record(acquired-start);
+      if (metrics && !db.isTransaction) metrics.writeStartErrors++;
+    }
+  }
   try {
     const result = work();
     if (typeof result?.then === 'function') throw new TypeError('Expected synchronous transaction');
@@ -25,10 +36,12 @@ function transaction(db, work) {
   } catch (error) {
     if (db.isTransaction) db.exec(nested ? 'ROLLBACK TO operation; RELEASE operation' : 'ROLLBACK');
     throw error;
+  } finally {
+    if (!nested) metrics?.writeDuration.record(performance.now()-acquired);
   }
 }
 
-export function openSqliteRepositories(path, {owner: userId, timezone, confirmOwner, catalogLimit, aiLimit}) {
+export function openSqliteRepositories(path, {owner: userId, timezone, confirmOwner, catalogLimit, aiLimit}, metrics) {
   const db = new DatabaseSync(path);
   try {
     db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
@@ -50,7 +63,7 @@ export function openSqliteRepositories(path, {owner: userId, timezone, confirmOw
       notifications: createNotificationRepository(db, id),
       enabledSourceIds: sources.enabledIds,
       sessions: createSessionRepository(db, id),
-      transaction: work => transaction(db, work),
+      transaction: work => transaction(db, work, metrics),
     });
     const users = createUserRepository(db, userId, timezone);
     const root = personal(userId);

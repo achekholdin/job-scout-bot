@@ -28,6 +28,9 @@ export class PilotMetrics {
   scans = new Timings();
   ai = new Timings();
   loop = new Timings();
+  writeWait = new Timings();
+  writeDuration = new Timings();
+  writeStartErrors = 0;
   scanStart = null;
   lastScan = null;
   source = {success:0,partial:0,warnings:0,errors:0,limited:0};
@@ -76,6 +79,8 @@ export class PilotMetrics {
       source:{...this.source}, telegram:{...this.telegram},
       ai:this.ai.summary(), aiErrors:this.aiErrors, aiCached:this.aiCached,
       loop:this.loop.summary(),
+      writeWait:this.writeWait.summary(), writeDuration:this.writeDuration.summary(),
+      writeStartErrors:this.writeStartErrors,
     };
   }
 }
@@ -89,7 +94,8 @@ export function duration(ms) {
 }
 
 const size = bytes=>bytes==null?'нет данных':(bytes/1048576).toFixed(1).replace('.',',')+' МиБ';
-const times = data=>data.count ? `${duration(data.p50)} / ${duration(data.p95)} · всего ${data.count}` : 'нет замеров';
+const times = (data,format=duration)=>data.count ? `${format(data.p50)} / ${format(data.p95)} · всего ${data.count}` : 'нет замеров';
+const sqliteTime = ms=>ms<1 ? Math.round(ms*1000)+' мкс' : duration(ms);
 const fraction = (n,total)=>total ? `${n}/${total} (${Math.round(n/total*100)}%)` : 'нет замеров';
 
 export function metricsReport(data,queues,now=Date.now()) {
@@ -112,6 +118,9 @@ export function metricsReport(data,queues,now=Date.now()) {
     'Обходы — '+times(data.scans),
     'Оценки ИИ — '+times(data.ai),
     'Цикл Node.js — '+times(data.loop),
+    'Начало записи SQLite — '+times(data.writeWait,sqliteTime),
+    'Транзакции SQLite — '+times(data.writeDuration,sqliteTime),
+    'Ошибки начала записи — '+data.writeStartErrors,
     '', 'Сбор и ошибки с запуска',
     data.scanning===null ? 'Последний обход — '+duration(data.lastScan) : 'Текущий обход идёт '+duration(data.scanning),
     'Ошибки источников — '+fraction(source.errors,source.success+source.errors),

@@ -98,13 +98,15 @@ class UserStore {
 }
 
 export class Store extends UserStore {
-  metrics = new PilotMetrics();
+  metrics;
   #repos;
   #members = new Map();
 
   constructor(path, options = {}) {
-    const repos = openSqliteRepositories(path, options);
+    const metrics = new PilotMetrics();
+    const repos = openSqliteRepositories(path, options, metrics);
     super(repos, () => true);
+    this.metrics = metrics;
     this.#repos = repos;
   }
 
