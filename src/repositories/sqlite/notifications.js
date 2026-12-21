@@ -1,7 +1,5 @@
 export function createNotificationRepository(db, userId) {
   const allowed = db.prepare('SELECT 1 FROM jobs WHERE id=? AND (owner_id IS NULL OR owner_id=?)');
-  const exists = db.prepare(`SELECT 1 FROM notices n JOIN jobs j ON n.job_id=j.id
-    WHERE n.user_id=? AND n.job_id=? AND (j.owner_id IS NULL OR j.owner_id=n.user_id)`);
   const insert = db.prepare(`INSERT OR IGNORE INTO notices(user_id,job_id,state,searches,created)
     VALUES(?,?,?,?,?)`);
   const update = db.prepare(`UPDATE notices SET state=? WHERE user_id=? AND job_id=?
@@ -19,7 +17,6 @@ export function createNotificationRepository(db, userId) {
   const byJob = db.prepare(notice+' AND n.job_id=?');
 
   return {
-    has: id => Boolean(exists.get(userId, id)),
     countPending: () => count.get(userId).n,
     oldestPending: () => oldest.get(userId).oldest,
     hasWork: () => Boolean(work.get(userId)),

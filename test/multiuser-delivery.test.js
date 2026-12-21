@@ -92,6 +92,27 @@ test('one public collection feeds personal filters and private sources see only 
   assert.doesNotMatch(personal,/secret|MyFilter/);
 });
 
+test('shared filters keep local order and labels when a second job changes matching criteria',t=>{
+  const {store,member,ingest}=setup(t);
+  member.configureDelivery({});
+  const common = store.all('searches')[0];
+  const personal = member.all('searches')[0];
+  member.put('searches',personal.id,{...personal,name:'Member only'});
+  const narrow = member.add('searches',{...personal,name:'Automation',keywords:['Automation']});
+  const duplicate = member.add('searches',{...personal,name:'My QA'});
+  const second = {...job(2),title:'Automation'};
+  assert.equal(ingest([job(1),second]).queued,3);
+  assert.deepEqual(store.pending().map(item=>item.searchIds),[[common.id]]);
+  const first = member.pendingJob(job(1).id);
+  assert.ok(first);
+  assert.deepEqual(member.pending().find(j=>j.id===first.id).searchIds,[personal.id,duplicate]);
+  assert.deepEqual(member.pending().find(j=>j.id===first.id).searches,['Member only','My QA']);
+  assert.deepEqual(member.pending().find(j=>j.id===second.id).searchIds,[narrow]);
+  assert.equal(ingest([job(1),job(2)]).queued,1);
+  assert.equal(store.stats().pending,2);
+  assert.equal(member.stats().pending,2);
+});
+
 test('a paused owner does not stop public collection for members',async t=>{
   const {store,member,tg,messages}=setup(t);
   store.patch({paused:true});

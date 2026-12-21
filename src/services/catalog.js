@@ -77,23 +77,44 @@ export function removeSource({sources, jobs, transaction}, id) {
   });
 }
 
-function enqueue(queue, job, previous, initialized) {
-  const {notifications, searches} = queue;
-  if (!searches.length || notifications.has(job.id)) return;
-  const hits = searches.filter(search => matches(job, search)
-    && (!previous || previous.active === false || !matches(previous, search)));
-  if (!hits.length) return;
-  const send = initialized || queue.queued < 10;
-  if (notifications.add(job.id, hits.map(({id,name}) => ({id,name})), send) && send) queue.queued++;
+// Share only the predicate result within one import. Each recipient keeps
+// their own filter IDs, labels, order, notification history and initial cap.
+function prepareMatching(queues) {
+  const filters = new Map();
+  const plans = queues.map(queue=>({
+    queue,
+    searches:queue.searches.map(({id,name,...criteria})=>{
+      const key = JSON.stringify(criteria);
+      if (!filters.has(key)) filters.set(key,{criteria});
+      return {id,name,filter:filters.get(key)};
+    }),
+  }));
+  return (job,previous,initialized)=>{
+    let any = false;
+    for (const filter of filters.values()) {
+      filter.hit = matches(job,filter.criteria)
+        && (!previous || previous.active === false || !matches(previous,filter.criteria));
+      if (filter.hit) any = true;
+    }
+    if (!any) return;
+    for (const {queue,searches} of plans) {
+      const hits = searches.filter(s=>s.filter.hit).map(({id,name})=>({id,name}));
+      if (!hits.length) continue;
+      const send = initialized || queue.queued < 10;
+      // INSERT OR IGNORE enforces uniqueness without a lookup for every miss.
+      if (queue.notifications.add(job.id,hits,send) && send) queue.queued++;
+    }
+  };
 }
 
 export function seedDelivery({jobs, searches, notifications, enabledSourceIds}) {
   const enabled = enabledSourceIds();
   const queue = {notifications, searches:searches.all().filter(s => s.enabled), queued:0};
   if (!queue.searches.length || !enabled.size) return 0;
+  const enqueue = prepareMatching([queue]);
   for (const job of jobs.starterJobs()) {
     if (job.active === false || !enabled.has(job.sourceId)) continue;
-    enqueue(queue, job, null, false);
+    enqueue(job, null, false);
     if (queue.queued >= 10) break;
   }
   return queue.queued;
@@ -120,13 +141,14 @@ export function ingest({sources, jobs, notifications, transaction}, items, sourc
     if (!current.private) {
       for (const member of members) queues.push({...member, queued:0});
     }
+    const enqueue = prepareMatching(queues);
     let added = 0;
     for (const id of affected) {
       const {job, previous} = refreshJob(jobs, id, enabled, seenAt);
       if (!job) continue;
       if (!previous) added++;
       if (seen.has(id) && mayHaveNewMatches(job,previous)) {
-        for (const queue of queues) enqueue(queue, job, previous, current.initialized);
+        enqueue(job, previous, current.initialized);
       }
     }
 
