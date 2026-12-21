@@ -1,5 +1,6 @@
 import { matches, evaluate, quietNow, sleep } from '../core.js';
 import { AssessmentService } from '../ai.js';
+import { SendSlots } from './send-slots.js';
 import { jobActions, jobMessage } from '../telegram.js';
 
 function ready(user, now, daily) {
@@ -27,16 +28,8 @@ export class Delivery {
     this.tg = tg;
     this.wait = wait;
     this.ai = new AssessmentService();
-    this.nextSlot = 0;
+    this.slots = new SendSlots(wait);
     this.stopped = false;
-  }
-
-  // Stagger starts across chats, without waiting for another chat's network response.
-  async slot() {
-    const now = Date.now();
-    const start = Math.max(now, this.nextSlot);
-    this.nextSlot = start + 50;
-    if (start > now) await this.wait(start - now);
   }
 
   matching(user, job) {
@@ -83,7 +76,7 @@ export class Delivery {
       const model = before.ai && this.ai.identity;
       const ai = await this.ai.assess(job,before,user);
       if (this.stopped) return;
-      await this.slot();
+      await this.slots.take(user.userId);
       if (this.stopped || !ready(user, new Date(), false) || !lease.renew()) return;
       const current = user.pendingJob(job.id);
       if (!current) continue;
@@ -114,7 +107,7 @@ export class Delivery {
     // survive a restart and continue on the next tick.
     for (let page = 0; page < 3; page++) {
       if (page) await this.wait(1100);
-      await this.slot();
+      await this.slots.take(user.userId);
       if (this.stopped || !ready(user,clock(),true) || !lease.renew() || localDay(user.config(),clock()) !== day) return;
       const jobs = [];
       let text = 'Ежедневная подборка';
@@ -150,7 +143,7 @@ export class Delivery {
   }
 
   async alerts(user, lease, {failed,companies}) {
-    await this.slot();
+    await this.slots.take(user.userId);
     if (this.stopped || !lease.renew() || user.config().paused || quietNow(user.config())) return false;
     const text = failed
       ? `⚠️ Источник ${failed.name}: ${failed.error}\nЭто ошибка проверки, а не отсутствие вакансий. Подробности: /status`

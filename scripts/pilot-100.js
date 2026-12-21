@@ -72,7 +72,7 @@ async function exercise(store) {
     text:'/find',chat:{id:Number(id),type:'private'},from:{id:Number(id)},
   }})));
   // Match main.js, including the fallback interval when no new updates arrive.
-  worker.pump();
+  worker.start(engine.delivery.slots);
   const timer = setInterval(()=>worker.pump(),250);
   let drainMs;
   try {

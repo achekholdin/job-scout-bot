@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {Store} from '../src/db.js';
 import {Commands} from '../src/commands.js';
 import {UpdateProcessor} from '../src/services/updates.js';
+import {SendSlots} from '../src/services/send-slots.js';
 
 function message(update_id,text,id=42) {
   return {update_id,message:{text,chat:{id,type:'private'},from:{id}}};
@@ -58,6 +59,64 @@ function setup(t, offset=0) {
     },
   };
 }
+
+test('continuous processing drains multiple batches without polling, preserving per-chat order',async t=>{
+  const a=setup(t);
+  const ids = Array.from({length:12},(_,i)=>43+i);
+  for (const id of ids) a.store.allow(String(id));
+  a.receive(...ids.map((id,i)=>message(i+1,'/help',id)),message(13,'/version',43));
+  a.processor.start(new SendSlots(async()=>{}));
+  for (let i=0;i<30 && a.sent.length<13;i++) await new Promise(resolve=>setImmediate(resolve));
+  await a.processor.stop();
+  assert.equal(a.sent.length,13);
+  assert.equal(new Set(a.sent.map(m=>m.to)).size,12);
+  assert.equal(a.row(13).state,'done');
+  assert.match(a.sent.filter(m=>m.to==='43')[1].text,/3\.\d+\.\d+/);
+});
+
+test('revocation and shutdown while waiting for a send slot never start a reply',async t=>{
+  const a=setup(t);
+  a.store.allow('77');
+  a.receive(message(1,'/help',77),message(2,'/version'));
+  await a.step();
+  const blocked=Promise.withResolvers();
+  a.processor.start({take:()=>blocked.promise});
+  a.store.revoke('77');
+  const stopped=a.processor.stop();
+  blocked.resolve();
+  await stopped;
+  assert.equal(a.sent.length,0);
+  assert.equal(a.row(1).state,'cancelled');
+  assert.equal(a.row(2).state,'reply');
+});
+
+test('a chat cooling down after a notice does not hold up another reply',async()=>{
+  const gate=Promise.withResolvers();
+  let now=0;
+  const slots=new SendSlots(async ms=>{
+    if (ms>1000) await gate.promise;
+    now+=ms;
+  },()=>now);
+  await slots.take('42');
+  const delayed=slots.take('42',true);
+  await slots.take('77',true);
+  assert.ok(now<1100);
+  gate.resolve();
+  await delayed;
+  assert.ok(now>=1100);
+});
+
+test('a waiting notice gets a turn after four replies and late timers cannot cause a burst',async()=>{
+  let now=0;
+  const starts=[];
+  const slots = new SendSlots(async ms=>{now+=ms+(starts.length===0?500:0);},()=>now);
+  await slots.take('initial');
+  const order=[];
+  const reserve=(id,reply)=>slots.take(id,reply).then(()=>{order.push(id);starts.push(slots.next);});
+  await Promise.all([reserve('notice',false),...[1,2,3,4,5].map(id=>reserve(id,true))]);
+  assert.deepEqual(order,[1,2,3,4,'notice',5]);
+  for (let i=1;i<starts.length;i++) assert.ok(starts[i]-starts[i-1]>=20);
+});
 
 test('intake and offset commit together, legacy offset is retained and isolated by bot',async t=>{
   const a=setup(t,15);

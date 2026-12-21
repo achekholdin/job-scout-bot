@@ -153,7 +153,7 @@ try {
     catch { console.error("Ошибка чтения журнала команд."); }
   };
   const commandTimer = setInterval(runCommands, 250);
-  runCommands();
+  processor.start(engine.delivery.slots);
   while (!stopped) {
     try {
       const updates = await tg.call("getUpdates", {

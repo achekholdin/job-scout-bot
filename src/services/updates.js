@@ -64,6 +64,10 @@ export class UpdateProcessor {
     try { plan = JSON.parse(row.payload); }
     catch { return this.failure(row,{permanent:true}); }
     if (!plan?.items?.length) return this.failure(row,{permanent:true});
+    if (this.slots) {
+      await this.slots.take(row.user_id,true);
+      if (this.stopped || !user.active) return;
+    }
     if (!this.repo.begin(row)) return;
     const sending = {...row,state:'sending'};
     let result;
@@ -93,6 +97,22 @@ export class UpdateProcessor {
     this.repo.retry(row,Date.now()+seconds*1000);
   }
 
+  // In continuous mode, resume as soon as a worker is free. Coalesce
+  // completions and yield to I/O before reading the next batch.
+  start(slots) {
+    this.slots = slots;
+    this.pump();
+  }
+
+  resume() {
+    if (!this.slots || this.stopped || this.scheduled) return;
+    this.scheduled = setImmediate(()=>{
+      this.scheduled = null;
+      try { this.pump(); }
+      catch { console.error('Ошибка чтения журнала команд.'); }
+    });
+  }
+
   // At most one command or reply per chat at a time. Slow validation of a
   // career board must not hold up getUpdates or other recipients.
   pump() {
@@ -100,6 +120,7 @@ export class UpdateProcessor {
     for (const row of this.repo.ready(this.botId,Date.now())) {
       if (this.running.has(row.user_id)) continue;
       const task = this.process(row)
+        .then(()=>this.resume())
         .catch(()=>console.error('Ошибка журнала команд.'))
         .finally(()=>this.running.delete(row.user_id));
       this.running.set(row.user_id,task);
@@ -109,6 +130,7 @@ export class UpdateProcessor {
 
   async stop() {
     this.stopped = true;
+    clearImmediate(this.scheduled);
     await Promise.allSettled(this.running.values());
   }
 }
