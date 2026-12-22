@@ -63,19 +63,19 @@ export class Delivery {
     return true;
   }
 
-  async instant(user, lease) {
+  async instant(user, lease, clock) {
     let sent = false;
     for (const job of user.pending()) {
-      if (this.stopped || !ready(user, new Date(), false)) return;
+      if (this.stopped || !ready(user, clock(), false)) return;
       if (!this.matching(user, job).length) { user.suppress(job.id); continue; }
       if (sent) await this.wait(1100);
-      if (this.stopped || !ready(user, new Date(), false) || !lease.renew()) return;
+      if (this.stopped || !ready(user, clock(), false) || !lease.renew()) return;
       const before = user.config();
       const model = before.ai && this.ai.identity;
       const ai = await this.ai.assess(job,before,user);
       if (this.stopped) return;
       await this.slots.take(user.userId);
-      if (this.stopped || !ready(user, new Date(), false) || !lease.renew()) return;
+      if (this.stopped || !ready(user, clock(), false) || !lease.renew()) return;
       const current = user.pendingJob(job.id);
       if (!current) continue;
       const hits = this.matching(user, current);
@@ -140,9 +140,9 @@ export class Delivery {
     return {failed,companies};
   }
 
-  async alerts(user, lease, {failed,companies}) {
+  async alerts(user, lease, {failed,companies}, clock) {
     await this.slots.take(user.userId);
-    if (this.stopped || !lease.renew() || user.config().paused || quietNow(user.config())) return false;
+    if (this.stopped || !lease.renew() || user.config().paused || quietNow(user.config(),clock())) return false;
     const text = failed
       ? `⚠️ Источник ${failed.name}: ${failed.error}\nЭто ошибка проверки, а не отсутствие вакансий. Подробности: /status`
       : `Ошибки при проверке компаний ID Agent: ${companies.length}. Подробности по источникам в /status.`;
@@ -168,10 +168,10 @@ export class Delivery {
     const alert = user.role === 'owner' && this.sourceAlert(user);
     if (!alert && !user.hasDeliveryWork() && !(daily && user.config().digestBatch)) return;
     await user.withDelivery(async lease => {
-      if (alert && !await this.alerts(user,lease,alert)) return;
+      if (alert && !await this.alerts(user,lease,alert,clock)) return;
       if (!ready(user,clock(),daily) || !lease.renew()) return;
       if (daily) await this.digest(user,lease,clock);
-      else await this.instant(user,lease);
+      else await this.instant(user,lease,clock);
     });
   }
 }

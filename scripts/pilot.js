@@ -1,7 +1,7 @@
 // Synthetic pilot workload. No .env file, external calls or production data.
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
-import { setImmediate } from 'node:timers/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Store } from '../src/db.js';
 import { Commands } from '../src/commands.js';
 import { Engine } from '../src/engine.js';
@@ -50,8 +50,6 @@ try {
     received.set(to,performance.now()-start);
     return {message_id:1};
   }};
-  const engine = new Engine(store,tg);
-  const worker = new UpdateProcessor(store,new Commands(store,tg,engine),tg,123);
   let start;
   async function findBatch(offset) {
     received.clear();
@@ -59,32 +57,36 @@ try {
     worker.receive(ids.map((id,i)=>({update_id:offset+i+1,message:{
       text:'/find',chat:{id,type:'private'},from:{id},
     }})));
-    // Pump immediately to measure local processing without the polling interval.
-    for (let round=0; round<10 && received.size<ids.length; round++) {
-      worker.pump();
-      await Promise.all(worker.running.values());
-      await setImmediate();
+    worker.pump();
+    const timer = setInterval(()=>worker.pump(),250);
+    try {
+      while (store.metrics.commands.count<offset+ids.length && performance.now()-start<10000)
+        await delay(10);
+    } finally {
+      clearInterval(timer);
     }
     assert.equal(received.size,ids.length);
     const times = [...received.values()].sort((a,b)=>a-b);
     return {findP50Ms:Math.round(times[4]),findP95Ms:Math.round(times[9])};
   }
-  Object.assign(timings,await findBatch(0));
-  const metrics = store.metrics.snapshot();
-  const queues = store.queueSnapshot('123');
-  assert.equal(metrics.commands.count,ids.length);
-  assert.equal(metrics.commandErrors,0);
-  assert.equal(queues.commands.length,0);
 
   // Use the real delivery rate limits. Only the source and Telegram are local doubles.
   const arrivals = Array.from({length:10},(_,i)=>normalizeJob({
     url:'https://example.org/new/'+i,title:'QA Engineer Pilot '+i,description:'SQL',
   }));
   const sent = new Map(ids.map(id=>[String(id),[]]));
-  const delivery = new Engine(store,{async send(to,text) {
+  const engine = new Engine(store,{async send(to,text) {
     sent.get(String(to)).push(text.match(/QA Engineer Pilot \d+/)?.[0]);
     return {message_id:sent.get(String(to)).length};
   }},async()=>({jobs:[...jobs,...arrivals],complete:true}));
+  const worker = new UpdateProcessor(store,new Commands(store,tg,engine),tg,123);
+  worker.start(engine.delivery.slots);
+  Object.assign(timings,await findBatch(0));
+  const metrics = store.metrics.snapshot();
+  const queues = store.queueSnapshot('123');
+  assert.equal(metrics.commands.count,ids.length);
+  assert.equal(metrics.commandErrors,0);
+  assert.equal(queues.commands.length,0);
   function snapshot() {
     const {notices,bytes} = store.queueSnapshot('123');
     const {rss,cpuPercent,lastScan} = store.metrics.snapshot();
@@ -93,25 +95,23 @@ try {
       rssMiB:Math.round(rss/1048576),sqliteMiB:Math.round(bytes/1048576*10)/10,
       meanCpuPercent:Math.round(cpuPercent),scanMs:Math.round(lastScan)};
   }
-  const hour = new Date().getUTCHours();
-  const utc = delta=>String((hour+delta+24)%24).padStart(2,'0')+':00';
   for (const user of store.recipients())
-    user.configureDelivery({timezone:'UTC',quiet:utc(-1)+'-'+utc(2)});
+    user.configureDelivery({timezone:'UTC',quiet:'22:00-08:00'});
   store.metrics.start();
-  await delivery.scan();
-  await delivery.deliver();
+  await engine.scan();
+  await engine.deliver(()=>new Date('2026-12-22T07:59:59Z'));
   const quiet = snapshot();
   assert.equal(quiet.pending,100);
   for (const messages of sent.values()) assert.equal(messages.length,0);
-  for (const user of store.recipients()) user.configureDelivery({quiet:'off'});
+  const morning = ()=>new Date('2026-12-22T08:00:00Z');
   const release = performance.now();
-  const draining = delivery.deliver();
+  const draining = engine.deliver(morning);
   const duringDelivery = await findBatch(ids.length);
   await draining;
   const drainMs = Math.round(performance.now()-release);
   await worker.stop();
-  await delivery.scan();
-  await delivery.deliver();
+  await engine.scan();
+  await engine.deliver(morning);
   store.metrics.stop();
   const after = snapshot();
   const result = store.metrics.snapshot();

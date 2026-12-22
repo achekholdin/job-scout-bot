@@ -30,15 +30,13 @@ const dir = mkdtempSync(join(tmpdir(),'job-scout-load-'));
 process.env.OLLAMA_URL = 'http://127.0.0.1:11434';
 
 async function exercise(store) {
-  const hour = new Date().getUTCHours();
-  const utc = delta=>String((hour+delta+24)%24).padStart(2,'0')+':00';
   store.put('sources',1,{...store.get('sources',1),enabled:true,initialized:true});
   for (const id of ids) {
     if (id!==owner) store.allow(id);
     const user = store.forUser(id);
     const search = user.all('searches')[0];
     user.put('searches',search.id,{...search,scope:'all',keywords:[distinct?'Team'+id:'Engineer']});
-    user.configureDelivery({timezone:'UTC',quiet:utc(-1)+'-'+utc(2)});
+    user.configureDelivery({timezone:'UTC',quiet:'22:00-08:00'});
   }
   store.patch({ai:true,profile:'Synthetic QA profile'});
   const notices = new Map(ids.map(id=>[id,[]]));
@@ -67,15 +65,14 @@ async function exercise(store) {
   const worker = new UpdateProcessor(store,new Commands(store,telegram,engine),telegram,123);
   store.metrics.start();
   await engine.scan();
-  await engine.deliver();
+  await engine.deliver(()=>new Date('2026-12-22T07:59:59Z'));
   const quiet = store.queueSnapshot('123');
   assert.equal(quiet.notices.length,ids.length);
   assert.ok(quiet.notices.every(row=>row.n===perChat));
   assert.equal(blockedAttempts,0);
-  for (const user of store.recipients()) user.configureDelivery({quiet:'off'});
   const started = performance.now();
   const slowScan = engine.scan();
-  const delivery = engine.deliver().then(()=>performance.now()-started);
+  const delivery = engine.deliver(()=>new Date('2026-12-22T08:00:00Z')).then(()=>performance.now()-started);
   worker.receive(ids.map((id,i)=>({update_id:i+1,message:{
     text:'/find',chat:{id:Number(id),type:'private'},from:{id:Number(id)},
   }})));

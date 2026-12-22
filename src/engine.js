@@ -131,11 +131,11 @@ export class Engine {
   async deliverDigest(config, now=new Date()) {
     if(config.deliveryMode==='daily') await this.delivery.run(this.store,()=>now);
   }
-  async deliver() {
+  async deliver(clock) {
     if(this.stopped) return;
     const tasks=this.store.recipients().map(async user=>{
       try {
-        await this.delivery.run(user);
+        await this.delivery.run(user,clock);
       } catch {
         this.store.metrics.deliveryErrors++;
         console.error('Ошибка обработки персональной очереди.');

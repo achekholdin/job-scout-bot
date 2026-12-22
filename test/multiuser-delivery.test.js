@@ -192,6 +192,26 @@ test('daily pages respect local quiet hours, preserve the cutoff and resume afte
   assert.match(pages[3],/jobs\/later/);
 });
 
+test('instant delivery rechecks local quiet hours after waiting and resumes exactly at opening',async t=>{
+  const {store,member,ingest,engine,messages}=setup(t);
+  store.patch({timezone:'UTC',quiet:'22:00-08:00'});
+  member.configureDelivery({timezone:'Europe/Sofia',quiet:'22:00-08:00'});
+  ingest([job(1)]);
+  let time='2026-12-21T19:59:59Z';
+  const clock=()=>new Date(time);
+  t.mock.method(engine.delivery.slots,'take',async()=>{time='2026-12-21T20:00:00Z';},{times:1});
+  await engine.deliver(clock);
+  assert.deepEqual(messages.map(m=>m.to),['42']);
+  assert.equal(member.stats().pending,1);
+  time='2026-12-22T05:59:59Z';
+  await engine.deliver(clock);
+  assert.equal(messages.length,1);
+  time='2026-12-22T06:00:00Z';
+  await engine.deliver(clock);
+  assert.deepEqual(messages.map(m=>m.to),['42','77']);
+  assert.equal(member.stats().pending,0);
+});
+
 test('Telegram backoff and blocking affect only the failing recipient',async t=>{
   const {store,member,ingest,engine,tg}=setup(t);
   member.configureDelivery({});
