@@ -74,11 +74,24 @@ export function createJobRepository(db, userId) {
         ORDER BY j.first_seen DESC,j.id`);
       for (const row of candidates.iterate(userId)) yield readData(row);
     },
-    *visible(query) {
+    view(id) {
+      if (!get(id)) return;
+      db.prepare('INSERT OR REPLACE INTO job_views(user_id,job_id,viewed) VALUES(?,?,?)').run(userId,id,Date.now());
+    },
+    marks(id) {
+      if (!get(id)) return [];
+      return db.prepare('SELECT state FROM job_marks WHERE user_id=? AND job_id=?').all(userId,id).map(row=>row.state);
+    },
+    *visible(query,period) {
       const terms = query.match(/[\p{L}\p{N}]+/gu)?.slice(0, 12) || [];
       const select = 'SELECT j.data FROM jobs j';
+      const days = period==='day'?1:period==='week'?7:0;
+      const extra = period==='new' ? ' AND NOT EXISTS(SELECT 1 FROM job_views v WHERE v.user_id=? AND v.job_id=j.id)'
+        : days ? ' AND j.first_seen>=?' : '';
+      const params = [userId,userId];
+      if (extra) params.push(days ? Date.now()-days*86400000 : userId);
       const visible = `NOT EXISTS(SELECT 1 FROM job_marks
-        WHERE user_id=? AND job_id=j.id AND state='hidden')`;
+        WHERE user_id=? AND job_id=j.id AND state='hidden')`+extra;
       const match = terms.map(term => `"${term}"`).join(' AND ');
       const rows = terms.length
         ? db.prepare(`WITH hits AS (
@@ -87,9 +100,9 @@ export function createJobRepository(db, userId) {
             SELECT job_id,bm25(private_job_text,0,5,2,1) FROM private_job_text WHERE private_job_text MATCH ?
           ) ${select} JOIN hits ON hits.job_id=j.id
           WHERE (j.owner_id IS NULL OR j.owner_id=?) AND ${visible}
-          ORDER BY hits.score,j.first_seen DESC,j.id`).iterate(match, match, userId, userId)
+          ORDER BY hits.score,j.first_seen DESC,j.id`).iterate(match, match, ...params)
         : db.prepare(`${select} WHERE (j.owner_id IS NULL OR j.owner_id=?) AND ${visible}
-          ORDER BY j.first_seen DESC,j.id`).iterate(userId, userId);
+          ORDER BY j.first_seen DESC,j.id`).iterate(...params);
       for (const row of rows) yield readData(row);
     },
     setAction(id, state) {

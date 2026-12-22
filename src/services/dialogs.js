@@ -8,6 +8,7 @@ export function dialogKeyboard(markup) {
   const version = randomBytes(9).toString('base64url');
   const actions = [];
   const inline_keyboard = markup.inline_keyboard.map(row => row.map(button => {
+    if (button.url) return button;
     const index = actions.push(button.callback_data) - 1;
     return {...button, callback_data: `dialog ${version} ${index}`};
   }));

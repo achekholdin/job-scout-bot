@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.19
+
+- Added guided setup with profession templates, preferred skills, automatic naming and a final review. The quick /add workflow remains available.
+- Grouped search settings and separated administration from the personal menu. Added salary, digest time, weekday, time zone and quiet hour controls.
+- Added job cards with company labels, navigation, explicit application marks and per-user history. /new lists unopened matches. /day and /week filter by first discovery.
+
 ## 3.0.18
 
 - Switched the bot interface, alerts, AI instructions and diagnostics to English.

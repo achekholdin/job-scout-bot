@@ -6,6 +6,10 @@ import { jobActions, jobMessage } from '../telegram.js';
 function ready(user, now, daily) {
   if (!user.active || !user.deliveryEnabled) return false;
   const config = user.config();
+  if (config.weekdaysOnly) {
+    const day = new Intl.DateTimeFormat('en-US',{timeZone:config.timezone,weekday:'short'}).format(now);
+    if (day==='Sat'||day==='Sun') return false;
+  }
   return !config.paused && !quietNow(config, now) && !(config.nextDelivery > now.getTime())
     && (config.deliveryMode === 'daily') === daily;
 }
@@ -13,8 +17,8 @@ function ready(user, now, daily) {
 function localDay(config, now) {
   const options = {timeZone:config.timezone};
   const day = new Intl.DateTimeFormat('sv-SE', {...options,dateStyle:'short'}).format(now);
-  const hour = new Intl.DateTimeFormat('en-GB', {...options,hour:'2-digit',hourCycle:'h23'}).format(now);
-  return Number(hour) >= 9 && config.lastDigest !== day ? day : null;
+  const time = new Intl.DateTimeFormat('en-GB', {...options,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);
+  return time >= (config.digestTime||'09:00') && config.lastDigest !== day ? day : null;
 }
 
 function retry(error) {
@@ -86,7 +90,7 @@ export class Delivery {
       const reasons = evaluate(current,hits[0]).reasons.join(' · ');
       const text = jobMessage(current,hits.map(search => search.name),
         [reasons, sameInput && ai].filter(Boolean).join('\n'));
-      if (!await this.send(user,lease,[current],text,jobActions(current))) return;
+      if (!await this.send(user,lease,[current],text,jobActions(current,user.marks(current.id)))) return;
       sent = true;
     }
   }

@@ -113,6 +113,7 @@ test('old choice, reset and deletion buttons cannot mutate the current search', 
   const file = database(t), user = chat(file.store);
   await user.send('/filter 1');
   const original = user.latest, remove = user.button('Delete search');
+  await user.click(user.button('Location and setup'));
   await user.click(user.button('Work setup'));
   const choice = user.latest, remote = user.button('Remote');
   await user.click(user.button('Back to search settings'));
@@ -122,6 +123,7 @@ test('old choice, reset and deletion buttons cannot mutate the current search', 
   await user.click('filter 1 mode remote');
   assert.equal(file.store.get('searches',1).mode, 'any');
   await user.click(user.button('Minimum salary'));
+  await user.click(user.button('Other or advanced'));
   const resetId = user.latest - 1, reset = user.button('Clear', resetId);
   await user.send('2500 EUR month net', user.latest);
   await user.click(reset, resetId);

@@ -137,12 +137,14 @@ test('Telegram filter editor saves button choices and replies to the active prom
    await send('/menu');
    await click('Searches');
    await click('1. QA');
+   await click('Location and setup');
    await click('Work setup');
    await click('Remote');
    await click('Save changes');
    assert.equal(db.get('searches',1).mode,'remote');
 
    await click('Minimum salary');
+   await click('Other or advanced');
    const promptId=messages.length;
    assert.equal(messages.at(-1).markup.force_reply,true);
    await send('2800 EUR month net',promptId-1);
@@ -294,7 +296,7 @@ test('Telegram registers Ashby boards and finds vacancies already in the catalog
    await send('/add browser tests | QA Engineer');
    await send('/find 2 1 playwright');
    assert.match(messages.at(-1).text,/Senior QA Engineer/);
-   assert.equal(messages.at(-1).markup.inline_keyboard[0][0].callback_data,`job show ${vacancy.id} 2`);
+   assert.match(messages.at(-1).markup.inline_keyboard[0][0].callback_data,/^dialog /);
    await send('/version');
    assert.match(messages.at(-1).text,/^Job Scout \d+\.\d+\.\d+$/);
  } finally {db.close();}

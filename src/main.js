@@ -115,6 +115,7 @@ try {
   const commonCommands = [
     { command: "menu", description: "Settings and searches" },
     { command: "find", description: "Find jobs" },
+    { command: "new", description: "Unviewed jobs" },
     { command: "saved", description: "Saved jobs" },
     { command: "applied", description: "Applications" },
     { command: "filters", description: "Edit searches" },

@@ -160,14 +160,14 @@ export function ingest({sources, jobs, notifications, transaction}, items, sourc
   });
 }
 
-export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'match') {
+export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'match', period) {
   const results = [];
   const offset = (page - 1) * size;
   const buckets = search.skills?.length ? Array.from({length:search.skills.length+1},()=>[]) : null;
   const limit = offset + size + 1;
   const filter = {...search, enabled: true};
   let skip = offset;
-  for (const job of jobs.visible(query)) {
+  for (const job of jobs.visible(query,period)) {
     if (job.active === false) continue;
     const evaluation = evaluate(job, filter);
     if (evaluation.kind !== kind) continue;

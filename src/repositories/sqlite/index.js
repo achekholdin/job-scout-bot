@@ -48,6 +48,11 @@ export function openSqliteRepositories(path, {owner: userId, timezone, confirmOw
     const backupPath = initialize(db, path, {owner: userId, timezone, confirmOwner});
     db.exec('PRAGMA journal_mode=WAL');
     db.exec('CREATE INDEX IF NOT EXISTS jobs_by_recency ON jobs(first_seen DESC,id)');
+    db.exec(`CREATE TABLE IF NOT EXISTS job_views(
+      user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+      job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+      viewed INTEGER NOT NULL, PRIMARY KEY(user_id,job_id)
+    )`);
     db.exec(`CREATE TABLE IF NOT EXISTS delivery_leases(
       user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
       token TEXT NOT NULL, expires_at INTEGER NOT NULL

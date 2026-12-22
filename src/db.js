@@ -48,7 +48,7 @@ class UserStore {
     this.#collection(table).remove(id);
   }
 
-  catalog(search, page, size, query, kind) {
+  catalog(search, page, size, query, kind, period) {
     // Both text queries and wizard previews can scan the entire catalog.
     if (this.role === 'member') {
       const now = Date.now();
@@ -57,8 +57,10 @@ class UserStore {
       if (!this.#scope.usage.take('catalog')) throw Error('Daily catalog limit reached. Access resumes at 00:00 UTC.');
       this.#catalogReads.push(now);
     }
-    return catalog(this.#scope.jobs, search, page, size, query, kind);
+    return catalog(this.#scope.jobs, search, page, size, query, kind, period);
   }
+  viewJob(id) { return this.#scope.jobs.view(id); }
+  marks(id) { return this.#scope.jobs.marks(id); }
   getJob(id) { return this.#scope.jobs.get(id); }
   usage() { return this.#scope.usage.status(this.role==='owner'?'ai':'catalog'); }
   setJobAction(id, state) { return this.#scope.jobs.setAction(id, state); }

@@ -308,3 +308,18 @@ test('competing workers cannot duplicate a send and revocation cancels the rest'
   await engine.deliver();
   assert.equal(attempts,1);
 });
+
+test('weekday schedule uses local minutes and sends only once after the chosen time',async t=>{
+  const {store,member,ingest,engine,messages}=setup(t);
+  store.patch({paused:true});
+  member.configureDelivery({quiet:'off',timezone:'Europe/Sofia',deliveryMode:'daily',digestTime:'12:30',weekdaysOnly:true});
+  ingest(jobs(1));
+  for (const time of ['2026-12-19T13:00Z','2026-12-21T10:29Z'])
+    await engine.deliver(()=>new Date(time));
+  assert.equal(messages.length,0);
+  await engine.deliver(()=>new Date('2026-12-21T10:30Z'));
+  ingest(jobs(2));
+  await engine.deliver(()=>new Date('2026-12-21T11:00Z'));
+  assert.equal(messages.length,1);
+  assert.equal(member.stats().pending,1);
+});

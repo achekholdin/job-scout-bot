@@ -6,12 +6,22 @@ import { defaultSearch, list, evaluate, matches } from './core.js';
 import { boards, boardFromUrl, validBoard, careerSite, sameSource } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
-import { menu, memberMenu, jobActions, jobMessage } from './telegram.js';
+import {browse,jobCard} from './services/browse.js';
+import { menu, memberMenu, adminMenu } from './telegram.js';
 const memberIntro='Search public jobs and set up alerts. When alerts are enabled, employers’ sites may receive your search terms.';
+const templates={
+  qa:['QA and testing',[]],dev:['Software development',['Developer','Software Engineer','Programmer']],
+  data:['Data and analytics',['Analyst','Data Engineer','Data Scientist']],
+  ops:['DevOps',['DevOps','SRE','Platform Engineer']],design:['Design',['Designer','UX','UI']],
+  custom:['Other',[]],
+};
 const memberHelp=`${memberIntro}
 
 /menu — main menu
 /find — find jobs
+/new — jobs you have not opened
+/day and /week — recently added jobs
+/setup — start with a profession
 /searches — list your searches and IDs
 /filters — edit searches
 /add — create a search
@@ -80,11 +90,12 @@ const keyboard = (...rows) => ({inline_keyboard:rows});
 function notificationPanel(user,replies) {
   const c=user.config();
   const enabled=user.deliveryEnabled && !c.paused;
-  const mode=c.deliveryMode==='daily'?'daily from 09:00':'instant';
+  const mode=c.deliveryMode==='daily'?'daily from '+(c.digestTime||'09:00'):'instant';
   const state=!user.deliveryEnabled?'off':c.paused?'paused':mode;
-  const lines=[`Notifications: ${state}`,`Time zone: ${c.timezone}`,`Quiet hours: ${c.quiet}`,
+  const lines=[`Notifications: ${state}`,...(!enabled?['Frequency: '+mode]:[]),`Time zone: ${c.timezone}`,`Quiet hours: ${c.quiet}`,
     `Queued: ${user.stats().pending}`];
   const oldest=user.oldestPending();
+  if(c.weekdaysOnly) lines.push('Alerts on weekdays only.');
   if(oldest!=null) lines.push('Oldest job waiting '+duration(Date.now()-oldest)+'.');
   if(user.role==='member') {
     const {used,limit}=user.usage();
@@ -98,6 +109,8 @@ function notificationPanel(user,replies) {
   if(uncertain) lines.push(`Unconfirmed deliveries: ${uncertain}. Check /find. Automatic retry is off to prevent duplicates.`);
   return replies.send(lines.join('\n'),keyboard(
     [button('Instant','delivery instant'),button('Daily','delivery daily')],
+    [button('Digest time','schedule digest'),button('Quiet hours','schedule quiet')],
+    [button('Time zone','schedule zone'),button(c.weekdaysOnly?'Allow weekends':'Weekdays only','schedule weekdays')],
     [enabled?button('Pause','pause'):button('Enable','resume'),button('Menu','menu')]
   ));
 }
@@ -172,7 +185,7 @@ export class Commands {
         action=dialogAction(session.state,action,msg.message_id);
       }
       const answer={callback_query_id:cb.id};
-      if(!action) answer.text='This button has expired. Use /filters or /add.';
+      if(!action) answer.text='This button has expired. Open /menu for fresh controls.';
       try {
         await this.tg.call('answerCallbackQuery',answer);
       } catch {
@@ -244,10 +257,10 @@ class Conversation {
   get draft() { return this.session.state?.draft; }
   get filterInput() { return this.session.state?.filterInput; }
 
-  showControls(text, keyboard) {
+  showControls(text, keyboard, extra={}) {
     const {markup,controls}=dialogKeyboard(keyboard);
     const message=this.replies.send(text,markup);
-    this.session.save({controls,controlsId:message.message_id});
+    this.session.save({...extra,controls,controlsId:message.message_id});
     return message;
   }
 
@@ -257,30 +270,48 @@ class Conversation {
     const action=(title,value)=>button(title,`draft ${value}`);
     const rows=[];
     let prompt;
-    if(step==='name') {
+    if(draft.review) {
+      prompt=['Review your search',search.name,
+        'Keywords: '+(search.role==='qa'?'QA job titles':search.keywords.join(', ')||'Any'),
+        'Preferred skills: '+(search.skills?.join(', ')||'Any'),
+        'Regions: '+labels(search.regions,regions),
+        'Work setup: '+(labels(search.modes,workModes)||'Any'),
+        'Send another name to rename this search.'].join('\n');
+      rows.push([action('Preview jobs','preview'),action('Save search','next')],
+        [action('Back','back'),action('Cancel','cancel')]);
+    } else if(step==='skills') {
+      prompt='Preferred skills · optional\nSend skills separated by commas, like SQL, Playwright. They improve ranking without excluding jobs.';
+      if(search.skills?.length) prompt+='\nSelected: '+search.skills.join(', ');
+      rows.push([action('Back','back'),action(search.skills?.length?'Next':'Skip','skillsDone')],[action('Cancel','cancel')]);
+    } else if(step==='name') {
       prompt='Name your search.';
       if(search.name) prompt+=`\nCurrent name: ${search.name}. Enter a new one or choose Next.`;
       rows.push([action('Cancel','cancel')]);
       if(search.name) rows[0].push(action('Next','next'));
     } else {
       if(step==='keywords') {
-        prompt='Keywords\nEnter words or phrases separated by commas. A job must match at least one.';
+        prompt='Keywords · job titles\nEnter words or phrases separated by commas. A job must match at least one.';
         if(search.keywords.length) prompt+=`\nCurrent keywords: ${search.keywords.join(', ').slice(0,240)}`;
         rows.push([action('QA and testing','qa')]);
       } else {
         const location=step==='regions';
         const options=location?regions:workModes;
         prompt=location?'Location\nSelect one or more regions. Worldwide clears regional restrictions.':'Work setup\nSelect one or more options. Tap again to deselect.';
-        rows.push(Object.entries(options).map(([key,title])=>action(search[step].includes(key)?`✓ ${title}`:title,key)));
+        const buttons=Object.entries(options).map(([key,title])=>action(search[step].includes(key)?`✓ ${title}`:title,key));
+        rows.push(buttons.slice(0,2),buttons.slice(2));
         if(step==='modes') {
           prompt+='\nNo selection means any work setup.';
           rows.push([action('Preview jobs','preview')]);
         }
       }
-      rows.push([action('Cancel','cancel'),action('Back','back'),action(step==='modes'?'Save search':'Next','next')]);
+      rows.push([action('Cancel','cancel'),action('Back','back'),action(step==='modes'?(draft.guided?'Review':'Save search'):'Next','next')]);
       if(step==='keywords') rows.push([action('Skip','skip')]);
     }
-    const text=note?`${note}\n\n${prompt}`:prompt;
+    if(draft.guided) {
+      const index=draft.review?6:({keywords:2,skills:3,regions:4,modes:5}[step]);
+      prompt='Step '+index+' of 6\n'+prompt;
+    }
+    const text=(note?`${note}\n\n${prompt}`:prompt).slice(0,3900);
     const {markup,controls}=dialogKeyboard(keyboard(...rows));
     if(edit) {
       this.replies.edit(draft.messageId,text,markup);
@@ -295,6 +326,15 @@ class Conversation {
   draftText(text) {
     const {step,search}=this.draft;
     try {
+      if(this.draft.review) {
+        setField(search,'name',text.trim());
+        this.draft.renamed=true;
+        return this.showDraft();
+      }
+      if(step==='skills') {
+        setField(search,'skills',text.trim());
+        return this.showDraft();
+      }
       if(step==='name') {
         setField(search,'name',text.trim());
         this.draft.step='keywords';
@@ -319,6 +359,16 @@ class Conversation {
       return this.showFilters('Search cancelled.\n\n');
     }
     const {step,search}=draft;
+    if(action==='back'&&draft.review) {draft.review=false;return this.showDraft();}
+    if(action==='back'&&draft.guided) {
+      if(step==='keywords') return this.chooseTemplate();
+      draft.step={skills:'keywords',regions:'skills',modes:'regions'}[step];
+      return this.showDraft();
+    }
+    if(step==='skills'&&action==='skillsDone') {
+      draft.step='regions';
+      return this.showDraft();
+    }
     if(action==='back') {
       draft.step={keywords:'name',regions:'keywords',modes:'regions'}[step]||step;
       return this.showDraft();
@@ -330,12 +380,12 @@ class Conversation {
     if(step==='keywords'&&(action==='next'||action==='skip')) {
       if(action==='next'&&!search.keywords.length&&!search.role) return this.showDraft('Enter keywords or choose Skip.');
       if(action==='skip') {search.keywords=[];delete search.role;}
-      draft.step='regions';
+      draft.step=draft.guided?'skills':'regions';
       return this.showDraft(action==='skip'?'Skipped.':'');
     }
     if(step==='keywords'&&action==='qa') {
       search.role='qa';search.keywords=[];
-      draft.step='regions';
+      draft.step=draft.guided?'skills':'regions';
       return this.showDraft('QA, Quality Assurance, Software Tester, Test Automation Engineer and SDET are matched in job titles.');
     }
     if(step==='regions'&&action==='next') {
@@ -343,6 +393,12 @@ class Conversation {
       if(worldwide) search.regions=['worldwide'];
       draft.step='modes';
       return this.showDraft(worldwide?'Searching worldwide.':'');
+    }
+    if(step==='modes'&&draft.guided&&!draft.review&&action==='next') {
+      draft.review=true;
+      if(!draft.renamed) search.name=[search.role==='qa'?'QA':search.keywords[0]||'All jobs',
+        labels(search.regions,regions),labels(search.modes,workModes)].filter(Boolean).join(' · ').slice(0,80);
+      return this.showDraft();
     }
     if(step==='modes'&&action==='preview') {
       const preview={...search,modes:search.modes.length===3?[]:search.modes};
@@ -358,7 +414,7 @@ class Conversation {
       this.session.save({draft,controls,controlsId:draft.messageId});
       return;
     }
-    if(step==='modes'&&action==='narrow') { draft.step='keywords'; return this.showDraft(); }
+    if(step==='modes'&&action==='narrow') { draft.review=false; draft.step='keywords'; return this.showDraft(); }
     if(step==='modes'&&action==='revise') return this.showDraft();
     if(step==='modes'&&(action==='next'||action==='approve')) {
       if(this.store.all('searches').length>=20) return this.showDraft('Limit: 20 searches.');
@@ -381,35 +437,56 @@ class Conversation {
     }
   }
 
+  chooseTemplate() {
+    return this.showControls('Step 1 of 6 · Choose a profession or start from scratch.',keyboard(
+      ...Object.entries(templates).map(([id,[label]])=>[button(label,'setup '+id)]),[button('Main menu','menu')]));
+  }
+
   showFilters(confirmation='') {
     const searches=this.store.all('searches');
     const prompt=searches.length?'Choose a search to edit.':'No searches yet. Create your first search.';
     return this.showControls(confirmation+prompt,keyboard(
       ...searches.map(s=>[button(`${s.id}. ${s.name.slice(0,40)}${s.enabled?'':' (disabled)'}`,`filter ${s.id}`)]),
-      [button('Create search','add'),button('Main menu','menu')]
+      [button('Create search','setup'),button('Main menu','menu')]
     ));
   }
 
   showFilter(search, confirmation='') {
-    const fields=[...Object.entries(textFields),...Object.entries(choiceFields)];
-    const summary=fields.map(([field,{label}])=>{
-      const value=String(filterValue(search,field)??'Not set');
-      return `${label}: ${value.length>240?value.slice(0,239)+'…':value}`;
-    });
-    const edit = field => button((textFields[field]||choiceFields[field]).label,`filter ${search.id} ${field}`);
-    return this.showControls(`${confirmation}Search settings #${search.id}\n\n${summary.join('\n')}\n\nChoose a field to edit.`,keyboard(
-      [edit('keywords'),edit('exclude')],
-      [edit('role'),edit('skills')],
-      [button('Regions',`filter ${search.id} regions`),edit('locations')],
-      [edit('levels')],
-      [edit('remoteFrom'),edit('mobility')],
-      [button('Find jobs now',`find ${search.id}`)],
-      [edit('mode'),edit('salary')],
-      [edit('scope'),edit('unknown')],
-      [edit('name'),edit('enabled')],
+    const edit = (name,field)=>button(name,`filter ${search.id} ${field}`);
+    const summary=['keywords','skills','locations','mode','salary'].map(field=>
+      (textFields[field]||choiceFields[field]).label+': '+String(filterValue(search,field)||'Any').slice(0,180));
+    const starter=this.store.all('searches').find(({id,...s})=>id!==search.id&&
+      JSON.stringify(s)===JSON.stringify(defaultSearch));
+    return this.showControls(confirmation+search.name+' · '+filterValue(search,'enabled')+
+      (search.role==='qa'?' · QA titles':'')+'\n\n'+summary.join('\n'),keyboard(
+      [button('Find jobs now',`find ${search.id}`),button('Notifications','notifications')],
+      ...(starter?[[button('Disable starter QA search',`filter ${starter.id} enabled off`)]]:[]),
+      [edit('Role and skills','profession'),edit('Location and setup','place')],
+      [edit('Minimum salary','pay'),edit('More filters','advanced')],
+      [edit('Name','name'),edit(search.enabled?'Disable search':'Enable search','enabled '+(search.enabled?'off':'on'))],
       [button('Delete search',`remove ${search.id}`)],
-      [button('All searches','filters')]
+      [button('All searches','filters'),button('Main menu','menu')]
     ));
+  }
+
+  salaryOptions(search,value) {
+    const [currency,period,kind,enter]=(value||'').split('.');
+    const action=option=>`filter ${search.id} pay ${option}`;
+    const rows=(options,prefix='')=>options.map(([code,label])=>button(label,action(prefix+code)));
+    const back=[backToSearch(search.id)];
+    const current='Minimum salary: '+filterValue(search,'salary')+'\n';
+    if(!currency) return this.showControls(current+'Choose currency.',keyboard(
+      rows([['EUR','EUR'],['USD','USD'],['GBP','GBP']]),
+      [button('Other or advanced',`filter ${search.id} salary`),button('Clear',`filter ${search.id} salary off`)],back));
+    if(!period) return this.showControls(current+'Choose pay period.',keyboard(
+      rows([['month','Monthly'],['year','Yearly'],['hour','Hourly']],currency+'.'),back));
+    if(!kind) return this.showControls(current+'Choose salary type.',keyboard(
+      rows([['net','Take-home'],['gross','Before tax']],currency+'.'+period+'.'),back));
+    if(enter||!(/^[A-Z]{3}$/.test(currency)&&['month','year','hour'].includes(period)&&['gross','net'].includes(kind)))
+      throw Error('Choose a valid salary option.');
+    const prompt=this.replies.send(`Reply with a positive amount in ${currency} per ${period} (${kind}). Example: 2800. /cancel to go back.`,
+      {force_reply:true,input_field_placeholder:'2800'});
+    this.session.save({filterInput:{id:search.id,field:'salary',suffix:[currency,period,kind].join(' '),messageId:prompt.message_id}});
   }
 
   editChoices(search,field,selection) {
@@ -430,6 +507,16 @@ class Conversation {
     const search=this.store.get('searches',id);
     if(!search) return this.showFilters();
     if(!field) return this.showFilter(search);
+    const groups={profession:['role','keywords','skills','levels'],place:['regions','locations','mode','remoteFrom'],
+      advanced:['exclude','scope','mobility','unknown']};
+    if(Object.hasOwn(groups,field)) {
+      const fields=groups[field];
+      const label=k=>k==='regions'?'Regions':(textFields[k]||choiceFields[k]).label;
+      const value=k=>k==='regions'?labels(search.regions||[],regions):k==='locations'?search.locations.join(', '):filterValue(search,k);
+      return this.showControls(search.name+'\n'+fields.map(k=>label(k)+': '+String(value(k)||'Any').slice(0,240)).join('\n'),
+        keyboard(...fields.map(k=>[button(label(k),`filter ${id} ${k}`)]),[backToSearch(id),button('Main menu','menu')]));
+    }
+    if(field==='pay') return this.salaryOptions(search,value);
     if(field==='mode'||field==='regions') {
       if(!value) return this.editChoices(search,field);
       if(!cb||!value.includes(':')) throw Error('Use the selection buttons.');
@@ -512,14 +599,16 @@ class Conversation {
       const value=text.trim();
       try {
         if(!value) throw Error('Enter a value.');
-        setField(search,field,value);
+        const suffix=this.filterInput.suffix;
+        if(suffix&&!(Number(value)>0)) throw Error('Enter a positive amount.');
+        setField(search,field,suffix?value+' '+suffix:value);
       }catch(e) {
         return this.replies.send(`${e.message}\nReply to the original prompt again or send /cancel.`);
       }
       return this.saveFilter(search);
     }
     const m=text.match(/^\/(\w+)(?:@\w+)?(?:\s+([\s\S]*))?$/);
-    if(!m) return this.replies.send('Use /menu or /help.');
+    if(!m) return this.replies.send('Choose an action below.',this.store.role==='owner'?menu:memberMenu);
     let cmd=m[1].toLowerCase(), args=(m[2]||'').trim(),out='';
     if(!permitted(this.store.role,cmd,Boolean(cb))) {
       return this.replies.send('Command unavailable. Available commands — /help.');
@@ -529,19 +618,28 @@ class Conversation {
       if(['start','menu','filters','searches','add','find','incomplete','saved','applied','sources','set','remove'].includes(cmd)) {
         this.session.clear();
       }
-      if(cmd==='find'&&!args) {
-        const searches=this.store.all('searches').filter(s=>s.enabled);
-        if(!searches.length) return this.showFilters('Enable or create a search.\n\n');
-        if(searches.length>1) return this.replies.send('Choose a search',keyboard(...searches.map(s=>[button(s.name,`find ${s.id}`)])));
-        args=String(searches[0].id);
+      if(cmd==='admin'&&owner) return this.replies.send('Manage Job Scout',adminMenu);
+      if(cmd==='setup') {
+        if(this.store.all('searches').length>=20) throw Error('Limit: 20 searches');
+        if(!Object.hasOwn(templates,args)) return this.chooseTemplate();
+        const [name,keywords]=templates[args];
+        const draft={guided:true,step:'keywords',search:{...defaultSearch,name:args==='custom'?'':name,
+          keywords,regions:[],modes:[],...(args==='qa'?{role:'qa'}:{})}};
+        return this.showDraft(args==='qa'?'QA job titles selected. Enter different keywords or continue.':'',false,draft);
       }
       if(cmd==='addcompany') {
         const prompt=this.replies.send('Reply with an Ashby, Greenhouse, Lever or SmartRecruiters board URL.',{force_reply:true});
         this.session.save({boardPrompt:prompt.message_id});
         return;
       }
-      if(['start','menu'].includes(cmd)) return this.replies.send(
-        owner?'Job Scout · jobs and applications':memberIntro,owner?menu:memberMenu);
+      if(cmd==='start') return this.replies.send(
+        'Welcome to Job Scout!\n\nFind jobs, save promising roles and track your applications. New accounts start with a QA search. Choose a profession to create your own.\n\n'+memberIntro,
+        keyboard([button('Set up my search','setup')],[button('Browse jobs','find'),button('How it works','help')],[button('Main menu','menu')]));
+      if(cmd==='menu') {
+        const active=this.store.all('searches').filter(s=>s.enabled).length;
+        const alerts=!this.store.deliveryEnabled?'off':this.store.config().paused?'paused':'on';
+        return this.replies.send(`Job Scout · jobs and applications\nActive searches: ${active} · Notifications: ${alerts}`,owner?menu:memberMenu);
+      }
       if(cmd==='filters'||(cb&&cmd==='searches')) return this.showFilters();
       if(owner&&cb&&cmd==='filter'&&/^\d+ dropSource$/.test(args)) {
         this.session.clear();
@@ -633,6 +731,25 @@ class Conversation {
       else if(cmd==='quiet') {if(args!=='off'&&!/^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/.test(args))throw Error('Format: /quiet 22:00-08:00 or /quiet off');if(args!=='off'&&args.slice(0,5)===args.slice(6))throw Error('Start and end times must differ');this.store.patch({quiet:args});out='Quiet hours saved. Scans continue and alerts wait in your queue.';}
       else if(cmd==='timezone') {try{new Intl.DateTimeFormat('en',{timeZone:args}).format();}catch{throw Error('Enter an IANA time zone, for example Europe/Sofia');}this.store.patch({timezone:args});out='Time zone saved.';}
       else if(cmd==='notifications') return notificationPanel(this.store,this.replies);
+      else if(cmd==='schedule') {
+        const [field,value]=args.split(/\s+/);
+        if(field==='weekdays') this.store.patch({weekdaysOnly:!this.store.config().weekdaysOnly});
+        else if(field==='digest'&&value) {
+          if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw Error('Use /schedule digest HH:MM.');
+          this.store.patch({digestTime:value});
+        } else {
+          const options={
+            digest:['Daily delivery starts at this local time after quiet hours. For other times use /schedule digest HH:MM','schedule digest',['07:00','09:00','12:00','18:00']],
+            quiet:['Choose quiet hours or enter /quiet HH:MM-HH:MM.','quiet',['22:00-08:00','21:00-09:00','23:00-07:00','off']],
+            zone:['Choose your time zone or enter /timezone Area/City.','timezone',['Europe/Sofia','Europe/London','Europe/Berlin','America/New_York','UTC']],
+          };
+          if(!Object.hasOwn(options,field)) return notificationPanel(this.store,this.replies);
+          const [label,action,values]=options[field];
+          return this.replies.send(label,keyboard(...values.map(v=>[button(v,action+' '+v)]),
+            [button('Back','notifications'),button('Main menu','menu')]));
+        }
+        return notificationPanel(this.store,this.replies);
+      }
       else if(cmd==='delivery') {
         if(!['instant','daily'].includes(args)) throw Error('/delivery instant or /delivery daily');
         if(this.store.config().paused) {
@@ -640,7 +757,7 @@ class Conversation {
           return this.replies.send('Frequency saved. Alerts remain paused.',keyboard([button('Resume','resume'),button('Notifications','notifications')]));
         }
         const seeded=this.store.configureDelivery({deliveryMode:args});
-        out=args==='daily'?'Daily digest enabled. Delivery starts at 09:00 local time.':'Instant alerts enabled.';
+        out=args==='daily'?'Daily digest enabled. Delivery starts at '+(this.store.config().digestTime||'09:00')+' local time.':'Instant alerts enabled.';
         if(seeded) out+=` Jobs added to queue: ${seeded}.`;
       }
       else if(['pause','resume','toggle'].includes(cmd)) {
@@ -656,66 +773,12 @@ class Conversation {
       else if(cmd==='profile') {if(!args||args.length>6000)throw Error('After /profile describe your experience (up to 6000 characters), without your phone number or address');this.store.patch({profile:args==='clear'?'':args});out='Profile saved locally. /ai on enables scoring via Ollama.';}
       else if(cmd==='ai') {if(!['on','off'].includes(args))throw Error('/ai on or /ai off');this.store.patch({ai:args==='on'});out='AI '+args+'. Requires Ollama on the machine/server running the bot; /profile for experience.';}
       else if(cmd==='version') out=`Job Scout ${build.version}`;
-      else if(['find','preview','incomplete'].includes(cmd)) {
-        const [id,...parts]=args.split(/\s+/);
-        const search=this.store.get('searches',id);
-        if(!search) throw Error('Search not found. Format: /find ID [page] [words]');
-        const page=/^\d+$/.test(parts[0])?Number(parts.shift()):1;
-        if(!Number.isSafeInteger(page)||page<1||page>10000) throw Error('Page number from 1 to 10000');
-        const query=parts.join(' ');
-        const partial=cmd==='incomplete',route=partial?'incomplete':'find';
-        const {jobs,hasMore}=this.store.catalog(search,page,5,query,partial?'incomplete':'match');
-        const lines=jobs.map(job=>{
-          const remoteNote=job.evaluation.reasons.join(' · ');
-          const date=new Date(job.publishedAt);
-          const details=[job.company,job.location,remoteNote,job.publishedAt&&Number.isFinite(date.getTime())?date.toISOString().slice(0,10):''].filter(Boolean).join(' · ');
-          const attribution=job.source?.startsWith('Adzuna ')?' · Adzuna':'';
-          return `${job.title}\n${details?details+attribution+'\n':attribution?'Adzuna\n':''}${job.applyUrl||job.url}`;
-        });
-        const rows=[];
-        for(const [index,job] of jobs.entries()) rows.push([button(`${index+1}. ${job.title.slice(0,44)}`,`job show ${job.id} ${id}`)]);
-        const nav=(label,target)=>button(label,`${route} ${id} ${target}${query?' '+query:''}`);
-        const navigation=[...(page>1?[nav('Back',page-1)]:[]),...(hasMore&&page<10000?[nav('Next',page+1)]:[])];
-        if(navigation.length&&navigation.every(item=>Buffer.byteLength(item.callback_data)<=64)) rows.push(navigation);
-        const toggle=`${partial?'find':'incomplete'} ${id} 1${query?' '+query:''}`;
-        if(Buffer.byteLength(toggle)<=64) rows.push([button(partial?'Confirmed matches':'Missing details',toggle)]);
-        const next=hasMore&&page<10000?`\n\nNext: /${route} ${id} ${page+1}${query?' '+query:''}`:'';
-        const last=owner && Math.max(0,...this.store.all('sources').filter(s=>s.enabled).map(s=>s.lastSuccess||0));
-        const checked=last?'\nLast source update: '+new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'short',timeZone:this.store.config().timezone}).format(last):'';
-        return this.replies.send(`${search.name}${partial?' · missing details':''} · page ${page}${checked}\n\n${lines.join('\n\n')||'No matches on this page.'}${next}`,keyboard(...rows));
-      }
-      else if(cmd==='job'&&cb) {
-        const [state,id,searchId]=args.split(' ');
-        if(state==='show') {
-          const job=this.store.getJob(id);
-          if(!job) throw Error('Job not found');
-          const search=searchId&&this.store.get('searches',searchId);
-          const why=search?evaluate(job,{...search,enabled:true}):null;
-          const currentMatch=why&&why.kind!=='excluded';
-          return this.replies.send(jobMessage(job,currentMatch?[search.name]:[],why&&!currentMatch?'Search settings have changed.':why?.reasons.join(' · ')),jobActions(job));
-        }
-        const labels={unsave:'Removed from saved jobs.',unapply:'Application mark removed.',saved:'Job saved. /saved',applied:'Application recorded. /applied',hidden:'Job hidden from search.',unhide:'Job restored.'};
-        if(!Object.hasOwn(labels,state)||!this.store.setJobAction(id,state)) throw Error('Job not found');
-        out=labels[state];
-        if(state==='saved'||state==='applied') return this.replies.send(out,keyboard(
-          [button('Undo',`job ${state==='saved'?'unsave':'unapply'} ${id}`)]));
-        if(state==='hidden') return this.replies.send(out,keyboard(
-          [button('Different role',`feedback role ${id}`),button('Country',`feedback country ${id}`),button('Format',`feedback mode ${id}`)],
-          [button('Undo hide',`job unhide ${id}`)]));
-      }
+      else if(['find','preview','incomplete','new','day','week','saved','applied'].includes(cmd)) return browse(this,cmd,args);
+      else if(cmd==='job'&&cb) return jobCard(this,args);
       else if(cmd==='feedback'&&cb) {
         const [reason,id]=args.split(' ');
         if(!this.store.hideReason(id,reason)) throw Error('This job has already been restored.');
-        return this.replies.send('Reason saved.',keyboard([button('Undo hide',`job unhide ${id}`)]));
-      }
-      else if(['saved','applied'].includes(cmd)) {
-        const page=Number(args||1);
-        if(!Number.isSafeInteger(page)||page<1||page>10000) throw Error('Enter a page number from 1 to 10000.');
-        const jobs=this.store.trackedJobs(cmd,page,5);
-        const rows=jobs.map(job=>[button(job.title.slice(0,50),`job show ${job.id}`)]);
-        if(page>1) rows.push([button('Back',`${cmd} ${page-1}`)]);
-        if(jobs.length===5&&this.store.trackedJobs(cmd,page+1,5).length) rows.push([button('Next',`${cmd} ${page+1}`)]);
-        return this.replies.send(jobs.map(job=>`${job.title}${job.active===false?' (closed)':''}\n${job.applyUrl||job.url}`).join('\n\n')||'Nothing here yet.',rows.length?keyboard(...rows):undefined);
+        return this.replies.send('Reason saved.',keyboard([button('Undo hide',`job unhide ${id}`),button('Main menu','menu')]));
       }
       else if(cmd==='metrics') {
         out=metricsReport(this.store.metrics.snapshot(),this.store.queueSnapshot(this.botId,this.updateId));
@@ -754,6 +817,8 @@ class Conversation {
       out=e.message;
     }
     // Split long status/search lists at line boundaries rather than silently truncate.
-    for(let start=0;start<out.length;start+=3800) this.replies.send(out.slice(start,start+3800));
+    const footer=keyboard([...(owner&&['metrics','status','sources','users','coverage'].includes(cmd)?[button('Back','admin')]:[]),
+      ...(['quiet','timezone','pause','resume','delivery'].includes(cmd)?[button('Notifications','notifications')]:[]),button('Main menu','menu')]);
+    for(let start=0;start<out.length;start+=3800) this.replies.send(out.slice(start,start+3800),start+3800>=out.length?footer:undefined);
   }
 }
