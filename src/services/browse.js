@@ -4,7 +4,8 @@ import {jobActions,jobMessage} from '../telegram.js';
 const key=(text,callback_data)=>({text,callback_data});
 const home=()=>key('Main menu','menu');
 const periods={new:'Unviewed jobs',day:'Last 24 hours',week:'Last 7 days',find:'All matches',incomplete:'Missing details'};
-const summary=j=>[j.company,j.location,j.mode,j.salary?.max ? [j.salary.max,j.salary.currency,j.salary.period].filter(Boolean).join(' ') : ''].filter(Boolean).join(' · ');
+const summary=j=>[j.company,j.location,({remote:'Remote',hybrid:'Hybrid',onsite:'On-site'})[j.mode],
+  j.salary?.max ? ['Up to',j.salary.max,j.salary.currency,j.salary.period].filter(Boolean).join(' ') : ''].filter(Boolean).join(' · ');
 const label=(j,i)=>`${i+1}. ${j.company?j.company.slice(0,20)+' · ':''}${j.title.slice(0,40)}`;
 function pageNumber(value) {
   const page=Number(value||1);
@@ -53,7 +54,7 @@ export function browse(ui,cmd,args) {
   }
   const lines=jobs.map((j,i)=>{
     const date=j.publishedAt&&Number.isFinite(Date.parse(j.publishedAt))?new Date(j.publishedAt).toISOString().slice(0,10):'';
-    const details=[summary(j),j.evaluation?.reasons.join(' · '),date,j.source?.startsWith('Adzuna ')?'Adzuna':''].filter(Boolean);
+    const details=[summary(j),date,j.source?.startsWith('Adzuna ')?'Adzuna':'',j.evaluation?.reasons.join(' · ')].filter(Boolean);
     return [`${i+1}. ${j.title}${j.active===false?' (closed)':''}`,details.join(' · ').slice(0,320)].join('\n');
   });
   const nav=[];
@@ -89,6 +90,8 @@ export function jobCard(ui,args) {
   const marks=store.marks(id);
   const buttons=jobActions(job,marks);
   const rows=buttons.inline_keyboard;
+  if(marks.includes('applied')) rows.push([key('Manage application','track '+id)]);
+  if(job.company?.trim()) rows.push([key('Exclude company','companies block '+id)]);
   if(action==='hidden') rows.push(['role','country','mode'].map((value,i)=>key(['Different role','Country','Work setup'][i],'feedback '+value+' '+id)));
   if(page) {
     const index=page.ids.indexOf(id);

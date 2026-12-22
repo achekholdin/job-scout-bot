@@ -3,6 +3,7 @@ import { withDeliveryLease } from './services/delivery-lease.js';
 import { catalog, ingest, removeSource, seedDelivery } from './services/catalog.js';
 import { createDialogs } from './services/dialogs.js';
 import { PilotMetrics } from './services/metrics.js';
+import {norm} from './core.js';
 
 // Commands only receive the interface for their authenticated role.
 class UserStore {
@@ -57,8 +58,20 @@ class UserStore {
       if (!this.#scope.usage.take('catalog')) throw Error('Daily catalog limit reached. Access resumes at 00:00 UTC.');
       this.#catalogReads.push(now);
     }
-    return catalog(this.#scope.jobs, search, page, size, query, kind, period);
+    return catalog(this.#scope.jobs, search, page, size, query, kind, period,this.blockedCompanies());
   }
+  blockedCompanies() { return new Set(this.#scope.settings.blockedCompanies().map(norm)); }
+  application(id) { return this.#scope.activity.application(id); }
+  updateApplication(id,changes) {
+    const repos=this.#scope;
+    return repos.transaction(()=>repos.activity.update(id,changes));
+  }
+  applicationCounts() { return this.#scope.activity.counts(); }
+  applicationList(stage,page) { return this.#scope.activity.list(stage,page); }
+  weeklyStats() { return this.#scope.activity.week(); }
+  dueReminder() { return this.#scope.activity.due(); }
+  claimReminder(row) { return this.#scope.activity.claim(row); }
+  finishReminder(row,result) { return this.#scope.activity.finish(row,result); }
   viewJob(id) { return this.#scope.jobs.view(id); }
   marks(id) { return this.#scope.jobs.marks(id); }
   getJob(id) { return this.#scope.jobs.get(id); }
@@ -76,7 +89,8 @@ class UserStore {
   }
 
   static matchingQueue(user) {
-    return {notifications:user.#scope.notifications, searches:user.all('searches').filter(s=>s.enabled)};
+    return {notifications:user.#scope.notifications, searches:user.all('searches').filter(s=>s.enabled),
+      blocked:user.blockedCompanies()};
   }
   get deliveryEnabled() { return this.role === 'owner' || this.config().deliveryEnabled === true; }
   withDelivery(work) { return withDeliveryLease(this.#scope, this.#active, work); }

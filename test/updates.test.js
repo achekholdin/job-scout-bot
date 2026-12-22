@@ -5,6 +5,7 @@ import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Store} from '../src/db.js';
+import {normalizeJob} from '../src/core.js';
 import {Commands} from '../src/commands.js';
 import {UpdateProcessor} from '../src/services/updates.js';
 import {SendSlots} from '../src/services/send-slots.js';
@@ -362,4 +363,27 @@ test('a stale callback is acknowledged once and does not change a newer wizard p
   assert.match(answers[1].text,/expired/);
   assert.equal(a.row(4).state,'done');
   assert.equal(a.sent.length,3);
+});
+
+test('application notes bind to the confirmed Telegram prompt across a journal restart',async t=>{
+  const a=setup(t);
+  const job=normalizeJob({title:'QA Engineer',url:'https://example.org/job'});
+  a.store.ingest([job],a.store.get('sources',1),[]);
+  a.receive(message(1,'/find'));
+  await a.drain();
+  for(const [index,label] of ['1. QA Engineer','Mark applied','Manage application','Edit note'].entries()) {
+    const button=a.sent.at(-1).markup.inline_keyboard.flat().find(b=>b.text===label);
+    assert.ok(button,label);
+    a.receive(click(index+2,button.callback_data,a.sent.length));
+    await a.drain();
+  }
+  assert.ok(a.sent.at(-1).markup.force_reply);
+  a.open();
+  const reply=message(6,'Follow up next week');
+  reply.message.reply_to_message={message_id:a.sent.length};
+  a.receive(reply);
+  await a.drain();
+  assert.equal(a.store.application(job.id).note,'Follow up next week');
+  assert.match(a.sent.at(-1).text,/Follow up next week/);
+  assert.equal(a.row(6).payload,null);
 });

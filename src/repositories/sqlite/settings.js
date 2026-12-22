@@ -10,6 +10,8 @@ export function createSettingsRepository(db, userId) {
   return {
     botConfig,
     config,
+    // Some early owner-bound databases have no settings row yet.
+    blockedCompanies: () => JSON.parse(readUser.get(userId)?.data||'{}').blockedCompanies||[],
     patchBot(changes) {
       writeBot.run(JSON.stringify({...botConfig(), ...changes}));
     },

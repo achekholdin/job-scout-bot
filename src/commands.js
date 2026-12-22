@@ -6,6 +6,7 @@ import { defaultSearch, list, evaluate, matches } from './core.js';
 import { boards, boardFromUrl, validBoard, careerSite, sameSource } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
+import {companies,tracker,weekly} from './services/personal.js';
 import {browse,jobCard} from './services/browse.js';
 import { menu, memberMenu, adminMenu } from './telegram.js';
 const memberIntro='Search public jobs and set up alerts. When alerts are enabled, employers’ sites may receive your search terms.';
@@ -28,7 +29,10 @@ const memberHelp=`${memberIntro}
 /set ID field value — edit a search
 /remove ID — delete a search
 /saved — saved jobs
-/applied — application history
+/applied — marked jobs
+/track — manage applications, notes and reminders
+/companies — restore excluded employers
+/weekly — personal stats and suggestions
 /cancel — cancel input
 /version — bot version
 /notifications — alert settings and queue
@@ -93,7 +97,7 @@ function notificationPanel(user,replies) {
   const mode=c.deliveryMode==='daily'?'daily from '+(c.digestTime||'09:00'):'instant';
   const state=!user.deliveryEnabled?'off':c.paused?'paused':mode;
   const lines=[`Notifications: ${state}`,...(!enabled?['Frequency: '+mode]:[]),`Time zone: ${c.timezone}`,`Quiet hours: ${c.quiet}`,
-    `Queued: ${user.stats().pending}`];
+    `Jobs waiting: ${user.stats().pending}`];
   const oldest=user.oldestPending();
   if(c.weekdaysOnly) lines.push('Alerts on weekdays only.');
   if(oldest!=null) lines.push('Oldest job waiting '+duration(Date.now()-oldest)+'.');
@@ -111,7 +115,7 @@ function notificationPanel(user,replies) {
     [button('Instant','delivery instant'),button('Daily','delivery daily')],
     [button('Digest time','schedule digest'),button('Quiet hours','schedule quiet')],
     [button('Time zone','schedule zone'),button(c.weekdaysOnly?'Allow weekends':'Weekdays only','schedule weekdays')],
-    [enabled?button('Pause','pause'):button('Enable','resume'),button('Menu','menu')]
+    [enabled?button('Pause','pause'):button('Enable','resume'),button('Main menu','menu')]
   ));
 }
 const backToSearch = id => button('Back to search settings', `filter ${id}`);
@@ -181,7 +185,7 @@ export class Commands {
     if(cb) {
       let action=cb.data;
       // Reject legacy editor buttons as well as obsolete versions of a live message.
-      if(/^(dialog|filter|remove|draft)(?:\s|@|$)/i.test(action)) {
+      if(/^(dialog|filter|remove|draft)(?:\s|@|$)/i.test(action)||/^(companies|weekly|track)(?:\s|@)/i.test(action)) {
         action=dialogAction(session.state,action,msg.message_id);
       }
       const answer={callback_query_id:cb.id};
@@ -464,6 +468,7 @@ class Conversation {
       [edit('Role and skills','profession'),edit('Location and setup','place')],
       [edit('Minimum salary','pay'),edit('More filters','advanced')],
       [edit('Name','name'),edit(search.enabled?'Disable search':'Enable search','enabled '+(search.enabled?'off':'on'))],
+      [edit('Duplicate search','copy')],
       [button('Delete search',`remove ${search.id}`)],
       [button('All searches','filters'),button('Main menu','menu')]
     ));
@@ -507,6 +512,13 @@ class Conversation {
     const search=this.store.get('searches',id);
     if(!search) return this.showFilters();
     if(!field) return this.showFilter(search);
+    if(field==='copy'&&cb) {
+      if(this.store.all('searches').length>=20) throw Error('Limit: 20 searches');
+      const {id:original,...settings}=search;
+      const copy={...settings,name:settings.name.slice(0,73)+' (copy)',enabled:false};
+      const next=this.store.add('searches',copy);
+      return this.showFilter({...copy,id:next},'Copy created. Enable it when ready.\n\n');
+    }
     const groups={profession:['role','keywords','skills','levels'],place:['regions','locations','mode','remoteFrom'],
       advanced:['exclude','scope','mobility','unknown']};
     if(Object.hasOwn(groups,field)) {
@@ -573,6 +585,17 @@ class Conversation {
     if(!text) return;
     if(text.length>6500) return this.replies.send('Message too long. Maximum 6500 characters.');
     const reply=msg.reply_to_message?.message_id;
+    const input=this.session.state?.applicationInput;
+    if(input&&!text.startsWith('/')) {
+      if(reply!==input.messageId||!text.trim()||text.trim().length>600)
+        return this.replies.send('Reply to the original prompt with 1–600 characters or /cancel.');
+      if(!this.store.application(input.id)) {
+        this.session.clear();
+        return this.replies.send('Application not found. Use /track.');
+      }
+      this.store.updateApplication(input.id,{[input.field]:text.trim()==='-'?'':text.trim()});
+      return tracker(this,input.id);
+    }
     const boardPrompt=this.session.state?.boardPrompt;
     if(boardPrompt) {
       if(!text.startsWith('/')) {
@@ -611,13 +634,16 @@ class Conversation {
     if(!m) return this.replies.send('Choose an action below.',this.store.role==='owner'?menu:memberMenu);
     let cmd=m[1].toLowerCase(), args=(m[2]||'').trim(),out='';
     if(!permitted(this.store.role,cmd,Boolean(cb))) {
-      return this.replies.send('Command unavailable. Available commands — /help.');
+      return this.replies.send('Command unavailable. See /help for your options.');
     }
     const owner=this.store.role==='owner';
     try {
       if(['start','menu','filters','searches','add','find','incomplete','saved','applied','sources','set','remove'].includes(cmd)) {
         this.session.clear();
       }
+      if(cmd==='track') return tracker(this,cb?args:'');
+      if(cmd==='companies') return companies(this,cb?args:'');
+      if(cmd==='weekly') return weekly(this,cb?args:'');
       if(cmd==='admin'&&owner) return this.replies.send('Manage Job Scout',adminMenu);
       if(cmd==='setup') {
         if(this.store.all('searches').length>=20) throw Error('Limit: 20 searches');
@@ -638,7 +664,7 @@ class Conversation {
       if(cmd==='menu') {
         const active=this.store.all('searches').filter(s=>s.enabled).length;
         const alerts=!this.store.deliveryEnabled?'off':this.store.config().paused?'paused':'on';
-        return this.replies.send(`Job Scout · jobs and applications\nActive searches: ${active} · Notifications: ${alerts}`,owner?menu:memberMenu);
+        return this.replies.send(`💼 Job Scout · jobs and applications\nActive searches: ${active} · Notifications: ${alerts}`,owner?menu:memberMenu);
       }
       if(cmd==='filters'||(cb&&cmd==='searches')) return this.showFilters();
       if(owner&&cb&&cmd==='filter'&&/^\d+ dropSource$/.test(args)) {
@@ -651,6 +677,7 @@ class Conversation {
       if(['allow','revoke','users'].includes(cmd)) out=manageAccess(this.store,cmd,args);
       else if(cmd==='help') out=owner?help:memberHelp;
       else if(cmd==='cancel'){
+        if(input&&this.store.application(input.id)) return tracker(this,input.id);
         if(this.draft) {
           this.session.clear();
           return this.showFilters('Search cancelled.\n\n');
@@ -770,8 +797,8 @@ class Conversation {
           out='Alerts enabled.'+(seeded?` Jobs added to queue: ${seeded}.`:'');
         }
       }
-      else if(cmd==='profile') {if(!args||args.length>6000)throw Error('After /profile describe your experience (up to 6000 characters), without your phone number or address');this.store.patch({profile:args==='clear'?'':args});out='Profile saved locally. /ai on enables scoring via Ollama.';}
-      else if(cmd==='ai') {if(!['on','off'].includes(args))throw Error('/ai on or /ai off');this.store.patch({ai:args==='on'});out='AI '+args+'. Requires Ollama on the machine/server running the bot; /profile for experience.';}
+      else if(cmd==='profile') {if(!args||args.length>6000)throw Error('Describe your experience after /profile (up to 6000 characters). Omit your phone number and address');this.store.patch({profile:args==='clear'?'':args});out='Profile saved locally. /ai on enables scoring via Ollama.';}
+      else if(cmd==='ai') {if(!['on','off'].includes(args))throw Error('/ai on or /ai off');this.store.patch({ai:args==='on'});out='AI '+args+'. Install Ollama on the bot host and use /profile to describe your experience.';}
       else if(cmd==='version') out=`Job Scout ${build.version}`;
       else if(['find','preview','incomplete','new','day','week','saved','applied'].includes(cmd)) return browse(this,cmd,args);
       else if(cmd==='job'&&cb) return jobCard(this,args);
@@ -785,7 +812,7 @@ class Conversation {
       }
       else if(cmd==='status') {
         const c=this.store.config(), stat=this.store.stats();
-        out=`Job Scout ${build.version}\nPause: ${c.paused}; scan: ${this.engine.busy?'running':'idle'}\nInterval: ${this.store.botConfig().interval} min · time zone: ${c.timezone}\nQuiet hours: ${c.quiet}; AI: ${c.ai}\nJobs: ${stat.jobs}; queued: ${stat.pending}\n`;
+        out=`Job Scout ${build.version}\nAlerts: ${c.paused?'paused':'on'} · scan: ${this.engine.busy?'running':'idle'}\nInterval: ${this.store.botConfig().interval} min · time zone: ${c.timezone}\nQuiet hours: ${c.quiet} · AI: ${c.ai?'on':'off'}\nJobs: ${stat.jobs}; queued: ${stat.pending}\n`;
         const {used,limit}=this.store.usage();
         out+=`Daily AI requests: ${used}/${limit}. Resets at 00:00 UTC.\n`;
         if(this.engine.delivery?.ai?.retryAt>Date.now()) out+='AI temporarily unavailable. Jobs are delivered without scores.\n';

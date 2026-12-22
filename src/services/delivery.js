@@ -1,4 +1,4 @@
-import { matches, evaluate, quietNow, sleep } from '../core.js';
+import { matches, evaluate, quietNow, sleep, norm } from '../core.js';
 import { AssessmentService } from '../ai.js';
 import { SendSlots } from './send-slots.js';
 import { jobActions, jobMessage } from '../telegram.js';
@@ -38,6 +38,7 @@ export class Delivery {
 
   matching(user, job) {
     if (job.active === false || ['hidden','applied'].includes(job.action)) return [];
+    if (job.company && user.blockedCompanies().has(norm(job.company))) return [];
     const source = this.store.get('sources', job.sourceId);
     if (!source?.enabled || (source.private && user.role !== 'owner')) return [];
     return user.all('searches').filter(search => matches(job, search));
@@ -165,13 +166,32 @@ export class Delivery {
     return true;
   }
 
+  async remind(user,lease,clock,daily,row) {
+    await this.slots.take(user.userId);
+    if(this.stopped || !ready(user,clock(),daily) || !lease.renew() || !user.claimReminder(row)) return;
+    try {
+      await this.tg.send(user.userId,'Application follow-up · '+row.title,
+        {inline_keyboard:[[{text:'Open job',callback_data:'job show '+row.id},{text:'Applications',callback_data:'applied'}]]});
+    } catch(error) {
+      this.store.metrics.deliveryErrors++;
+      if(!lease.renew() || error.uncertain) return;
+      user.finishReminder(row,error.status===400?'failed':'pending');
+      if(error.status!==400) user.patch(error.status===403?{paused:true,deliveryError:'blocked'}:retry(error));
+      return;
+    }
+    if(lease.renew()) user.finishReminder(row,'sent');
+  }
+
   async run(user, clock = () => new Date()) {
     if (this.stopped || !user.active) return;
     const daily = user.config().deliveryMode === 'daily';
     if (!ready(user,clock(),daily)) return;
     const alert = user.role === 'owner' && this.sourceAlert(user);
-    if (!alert && !user.hasDeliveryWork() && !(daily && user.config().digestBatch)) return;
+    const reminder = user.dueReminder();
+    if (!alert && !reminder && !user.hasDeliveryWork() && !(daily && user.config().digestBatch)) return;
     await user.withDelivery(async lease => {
+      if (reminder) await this.remind(user,lease,clock,daily,reminder);
+      if (!ready(user,clock(),daily)) return;
       if (alert && !await this.alerts(user,lease,alert,clock)) return;
       if (!ready(user,clock(),daily) || !lease.renew()) return;
       if (daily) await this.digest(user,lease,clock);

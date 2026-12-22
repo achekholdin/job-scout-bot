@@ -115,6 +115,9 @@ try {
   const commonCommands = [
     { command: "menu", description: "Settings and searches" },
     { command: "find", description: "Find jobs" },
+    { command: "track", description: "Application tracker" },
+    { command: "weekly", description: "Personal weekly stats" },
+    { command: "companies", description: "Manage excluded employers" },
     { command: "new", description: "Unviewed jobs" },
     { command: "saved", description: "Saved jobs" },
     { command: "applied", description: "Applications" },

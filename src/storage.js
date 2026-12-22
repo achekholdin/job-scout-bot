@@ -24,7 +24,7 @@ function backup(db, path, prefix = 'before-owner-') {
 
 export function initialize(db, path, { owner, confirmOwner, timezone = 'Europe/Sofia' }) {
   if (!/^[1-9]\d*$/.test(owner) || typeof owner !== 'string') {
-    throw new OwnershipError('Expected numeric Telegram ID owner.');
+    throw new OwnershipError('Enter a numeric Telegram ID for the owner.');
   }
   const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all().map(r => r.name));
   const bound = tables.has('users');

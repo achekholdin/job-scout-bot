@@ -11,7 +11,7 @@ export const boards = {
 export function boardFromUrl(raw) {
   const url=new URL(raw);
   const entry=Object.entries(boards).find(([,board])=>board.sites.includes(url.hostname));
-  if(!entry||url.protocol!=='https:'||url.port||url.username||url.password) throw Error('Expected a HTTPS-job board link for Ashby, Greenhouse, Lever or SmartRecruiters.');
+  if(!entry||url.protocol!=='https:'||url.port||url.username||url.password) throw Error('Enter an HTTPS job board link for Ashby, Greenhouse, Lever or SmartRecruiters.');
   const board=decodeURIComponent(url.pathname.split('/')[1]||'');
   if(!validBoard(board)) throw Error('No company board name in link.');
   return {type:entry[0],board,region:url.hostname==='jobs.eu.lever.co'?'eu':'global'};

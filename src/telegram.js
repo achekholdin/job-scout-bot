@@ -34,8 +34,9 @@ export class Telegram {
 const key=(text,callback_data)=>({text,callback_data});
 const personalRows=[
   [key('Find jobs','find'),key('New jobs','new')],
-  [key('Saved jobs','saved'),key('Applications','applied')],
+  [key('Saved jobs','saved'),key('Applications','track')],
   [key('Searches','filters'),key('Create search','setup')],
+  [key('My week','weekly'),key('Excluded companies','companies')],
   [key('Notifications','notifications'),key('Help','help')],
 ];
 export const memberMenu={inline_keyboard:personalRows};
@@ -65,7 +66,7 @@ export function jobMessage(j,hits,ai='',details=false) {
   const lines=[`🔎 ${j.title}`];
   if(j.company?.trim()) lines.push(`Company: ${j.company}`);
   if(j.location?.trim()) lines.push(`Location: ${j.location}`);
-  if(j.mode?.trim()&&j.mode!=='unknown') lines.push(`Format: ${j.mode}`);
+  if(j.mode?.trim()&&j.mode!=='unknown') lines.push('Format: '+({remote:'Remote',hybrid:'Hybrid',onsite:'On-site'}[j.mode]||j.mode));
   if(salary) lines.push(`Salary: ${salary}`);
   if(j.source) lines.push(`Source: ${j.source}`);
   if(hits.length) lines.push(`Searches: ${hits.join(', ')}`);

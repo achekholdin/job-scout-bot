@@ -1,4 +1,4 @@
-import { evaluate, idFor, matches } from '../core.js';
+import { evaluate, idFor, matches, norm } from '../core.js';
 import { isDeepStrictEqual } from 'node:util';
 
 // These fields determine evaluate()'s match status. An unchanged active job
@@ -98,6 +98,7 @@ function prepareMatching(queues) {
     }
     if (!any) return;
     for (const {queue,searches} of plans) {
+      if (queue.blocked?.size && queue.blocked.has(norm(job.company||''))) continue;
       const hits = searches.filter(s=>s.filter.hit).map(({id,name})=>({id,name}));
       if (!hits.length) continue;
       const send = initialized || queue.queued < 10;
@@ -107,9 +108,10 @@ function prepareMatching(queues) {
   };
 }
 
-export function seedDelivery({jobs, searches, notifications, enabledSourceIds}) {
+export function seedDelivery({jobs, searches, notifications, enabledSourceIds, settings}) {
   const enabled = enabledSourceIds();
-  const queue = {notifications, searches:searches.all().filter(s => s.enabled), queued:0};
+  const queue = {notifications, searches:searches.all().filter(s => s.enabled), queued:0,
+    blocked:new Set(settings.blockedCompanies().map(norm))};
   if (!queue.searches.length || !enabled.size) return 0;
   const enqueue = prepareMatching([queue]);
   for (const job of jobs.starterJobs()) {
@@ -120,7 +122,7 @@ export function seedDelivery({jobs, searches, notifications, enabledSourceIds}) 
   return queue.queued;
 }
 
-export function ingest({sources, jobs, notifications, transaction}, items, source, searches, complete, members = []) {
+export function ingest({sources, jobs, notifications, transaction, settings}, items, source, searches, complete, members = []) {
   return transaction(() => {
     const current = sources.get(source.id);
     if (!current || current.id !== source.id) throw Error('Unknown source subscription');
@@ -137,7 +139,7 @@ export function ingest({sources, jobs, notifications, transaction}, items, sourc
       }
     }
 
-    const queues = [{notifications, searches, queued:0}];
+    const queues = [{notifications, searches, queued:0,blocked:new Set((settings?.blockedCompanies?.()||[]).map(norm))}];
     if (!current.private) {
       for (const member of members) queues.push({...member, queued:0});
     }
@@ -160,7 +162,7 @@ export function ingest({sources, jobs, notifications, transaction}, items, sourc
   });
 }
 
-export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'match', period) {
+export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'match', period,blocked) {
   const results = [];
   const offset = (page - 1) * size;
   const buckets = search.skills?.length ? Array.from({length:search.skills.length+1},()=>[]) : null;
@@ -168,6 +170,7 @@ export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'ma
   const filter = {...search, enabled: true};
   let skip = offset;
   for (const job of jobs.visible(query,period)) {
+    if (blocked?.size && blocked.has(norm(job.company||''))) continue;
     if (job.active === false) continue;
     const evaluation = evaluate(job, filter);
     if (evaluation.kind !== kind) continue;

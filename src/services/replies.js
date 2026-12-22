@@ -27,7 +27,7 @@ export function confirmReply(plan, result) {
   const state = plan.dialog;
   if (!state || item.edit) return;
   for (const [object, key] of [[state,'controlsId'],[state,'boardPrompt'],
-      [state.draft,'messageId'],[state.filterInput,'messageId']]) {
+      [state.applicationInput,'messageId'],[state.draft,'messageId'],[state.filterInput,'messageId']]) {
     if (object?.[key] === item.id) object[key] = result?.message_id;
   }
 }

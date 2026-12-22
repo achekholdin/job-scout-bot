@@ -1,0 +1,37 @@
+# Job Scout in Telegram
+
+Use a private chat. The owner must grant access to new members. Type /menu to reopen the main screen or /cancel to leave a prompt. Dialog buttons expire after 30 minutes or when you replace the active dialog.
+
+## Find a job
+
+1. Open /start and choose **Set up my search**. Select a profession or **Other**.
+2. Keep the suggested keywords or send your own comma-separated list. One matching term is enough. Preferred skills affect ranking. You can skip them.
+3. Pick regions and work setups. Check **Preview jobs** before saving. Changing selections does not consume your catalog quota. Each requested preview counts as one catalog request.
+4. Review the search and send a different name if needed. A search without a profession or keywords requires explicit confirmation. Disable the starter QA search if you no longer want it.
+5. Use **Searches** to edit filters. A duplicate starts disabled. Saving a regional selection replaces custom locations. Salary settings accept a currency, period and tax basis. Use **Other or advanced** for other currencies and month-to-year comparisons.
+
+**Find jobs** shows active matches. **New jobs** lists matches whose cards you have not opened. Opening a card records your latest view for that job. /day and /week use the date the catalog first discovered the job. **Missing details** lists jobs that would otherwise match but lack required details such as work setup or region.
+
+Each result opens a card with a link, details, and actions. **Next job** and **Previous job** move within a page. **Back to results** repeats the same query and page. Opening a job can change the unread list. **Exclude company** hides jobs by normalized company name from your searches and future alerts. Restore up to 100 excluded names individually in /companies. Existing saves and applications remain accessible.
+
+## Notifications
+
+Open /notifications to choose instant delivery or a daily digest. The first activation can queue up to ten existing matches. Keywords may be sent to employers’ sites for matching. A frequency change preserves a pause. Use **Resume** or /resume to start delivery again.
+
+Set **Time zone**, **Quiet hours**, **Digest time** and the weekday option in the same panel. Custom values are available with /timezone Europe/Sofia, /quiet 22:00-08:00 and /schedule digest 09:30. Times are local to the configured zone. Delivery can start later if quiet hours overlap the digest time.
+
+## Track applications
+
+**Mark applied** records your action. It never submits a résumé. Open **Applications** or /track to filter by stage, change status, review history, add a note or contact and set a follow-up reminder. /applied still opens the simple list.
+
+Notes and contacts are stored in the bot’s SQLite database and may appear in Telegram history and backups. Anyone with database access can read them. Avoid sensitive information. Reply with a single dash to clear a field. Undoing the application mark removes the job from the tracker and cancels its reminder. Marking it again makes its existing notes and status history accessible again.
+
+Reminders require notifications to be enabled and respect pauses, quiet hours and weekdays. Archiving or rejecting an application cancels its pending reminder. If delivery cannot be confirmed, check the tracker before scheduling another reminder. The bot does not retry an uncertain send automatically.
+
+## Personal stats
+
+**My week** or /weekly covers the last seven days. It counts distinct job views, current marks made during the period and jobs moved to interview. Delivery statistics count jobs queued in that period and confirmed as sent. Your top search is based on those deliveries for searches that still exist.
+
+After you hide three jobs for **Different role** with a common supported title term, the report may suggest excluding that term. Choose a search to apply the exclusion, ignore it, or stop suggestions for that term. No search changes automatically.
+
+The owner can open **Manage bot** to manage sources, review performance and see the member list. Personal activity reports are separate from the owner’s system-wide /metrics.

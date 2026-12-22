@@ -323,3 +323,85 @@ test('weekday schedule uses local minutes and sends only once after the chosen t
   assert.equal(messages.length,1);
   assert.equal(member.stats().pending,1);
 });
+
+test('application reminder survives restart, respects pause and cannot be sent twice',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'job-scout-reminder-'));
+  const path=join(dir,'jobs.sqlite');
+  let store=new Store(path,{owner:'42'});
+  t.after(()=>{store.close();rmSync(dir,{recursive:true,force:true});});
+  store.patch({paused:true,quiet:'off'});
+  store.allow('77');
+  const user=store.forUser('77');
+  user.configureDelivery({quiet:'off'});
+  const item=job(9);
+  store.ingest([item],store.get('sources',1),[]);
+  user.setJobAction(item.id,'applied');
+  user.updateApplication(item.id,{due:Date.now()-1,note:'do not send'});
+  user.patch({paused:true});
+  store.close();
+  store=new Store(path,{owner:'42'});
+  const sent=[];
+  const engine=new Engine(store,{async send(to,text){sent.push({to,text});}},undefined,noWait);
+  await engine.deliver();
+  assert.equal(sent.length,0);
+  const reopened=store.forUser('77');
+  assert.equal(reopened.application(item.id).note,'do not send');
+  reopened.patch({paused:false});
+  await Promise.all([engine.deliver(),engine.deliver()]);
+  await engine.deliver();
+  assert.deepEqual(sent,[{to:'77',text:'Application follow-up · '+item.title}]);
+  assert.equal(reopened.application(item.id).reminder,'sent');
+});
+
+test('unknown outcome for a reminder prevents resending and removing the mark cancels a pending reminder',async t=>{
+  const {store,member,engine,tg,ingest}=setup(t);
+  member.configureDelivery({});
+  store.patch({paused:true});
+  const item=job(8);
+  ingest([item]);
+  member.setJobAction(item.id,'applied');
+  member.updateApplication(item.id,{due:Date.now()-1000});
+  let attempts=0;
+  tg.send=async()=>{attempts++;throw Object.assign(Error(),{uncertain:true});};
+  await engine.deliver();
+  await engine.deliver();
+  assert.equal(attempts,1);
+  assert.equal(member.application(item.id).reminder,'unconfirmed');
+  member.updateApplication(item.id,{due:Date.now()-5});
+  const reminder=member.dueReminder();
+  member.setJobAction(item.id,'unapply');
+  assert.equal(member.claimReminder(reminder),false);
+  assert.equal(member.dueReminder(),undefined);
+});
+
+test('a company excluded after collection cannot reach instant delivery or a new digest',async t=>{
+  const {store,member,ingest,engine,messages}=setup(t);
+  member.configureDelivery({quiet:'off',deliveryMode:'daily',timezone:'UTC'});
+  const items=jobs(2).map(j=>({...j,company:'Example  Company'}));
+  ingest(items);
+  store.patch({blockedCompanies:['EXAMPLE COMPANY']});
+  member.patch({blockedCompanies:['Example company']});
+  await engine.deliver(()=>new Date('2026-12-21T11:00Z'));
+  assert.equal(messages.length,0);
+  assert.equal(store.stats().pending,0);
+  assert.equal(member.stats().pending,0);
+});
+
+test('weekly statistics scope the top search and interview events to the participant',async t=>{
+  const {store,member,ingest,engine}=setup(t);
+  member.configureDelivery({});
+  const filter=member.all('searches')[0];
+  member.put('searches',filter.id,{...filter,name:'Personal QA'});
+  ingest(jobs(2));
+  await engine.deliver();
+  member.setJobAction(job(1).id,'applied');
+  member.updateApplication(job(1).id,{stage:'interview'});
+  member.updateApplication(job(1).id,{stage:'offer'});
+  const data=member.weeklyStats();
+  assert.equal(data.top.name,'Personal QA');
+  assert.equal(data.top.n,2);
+  assert.equal(data.interviews,1);
+  assert.equal(data.notices,2);
+  assert.equal(store.weeklyStats().interviews,0);
+  assert.equal(store.weeklyStats().top.name,'QA');
+});

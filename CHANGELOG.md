@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.20
+
+- Added disabled search copies and per-user company exclusions for search, initial matches and delivery.
+- Added an application tracker with status history, private notes, recruiter contacts, optional reminders and an archive.
+- Added weekly personal stats with opt-in suggestions based on repeated feedback about roles.
+
 ## 3.0.19
 
 - Added guided setup with profession templates, preferred skills, automatic naming and a final review. The quick /add workflow remains available.

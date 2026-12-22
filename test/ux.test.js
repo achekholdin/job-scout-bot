@@ -150,3 +150,92 @@ test('notification panel sets timezone, quiet hours and weekday digest time',asy
   assert.deepEqual({timezone,quiet,digestTime,weekdaysOnly,deliveryMode},
     {timezone:'UTC',quiet:'off',digestTime:'12:00',weekdaysOnly:true,deliveryMode:'daily'});
 });
+
+test('duplicate search starts disabled and changes independently',async t=>{
+  const ui=setup(t);
+  const original=ui.user.all('searches')[0];
+  await ui.send('/filter '+original.id);
+  await ui.click('Duplicate search');
+  const copy=ui.user.all('searches').at(-1);
+  assert.notEqual(copy.id,original.id);
+  assert.equal(copy.enabled,false);
+  assert.deepEqual(copy.keywords,original.keywords);
+  await ui.click('Name');
+  await ui.send('A new name',ui.last.id);
+  assert.equal(ui.user.get('searches',copy.id).name,'A new name');
+  assert.deepEqual(ui.user.get('searches',original.id),original);
+});
+
+test('excluding a company is personal, applies to new imports and can be reversed',async t=>{
+  const ui=setup(t);
+  const companyJob=i=>normalizeJob({title:'QA Engineer',company:i===1?'Example':'EXAMPLE',url:'https://example.org/'+i});
+  ui.user.configureDelivery({quiet:'off'});
+  ui.ingest([companyJob(1)]);
+  await ui.send('/find');
+  await ui.click('1. Example · QA Engineer');
+  await ui.click('Save');
+  await ui.click('Exclude company');
+  await ui.click('Exclude company');
+  ui.ingest([companyJob(2)]);
+  const filter=ui.user.all('searches')[0];
+  assert.equal(ui.user.catalog(filter).jobs.length,0);
+  assert.equal(ui.user.trackedJobs('saved').length,1);
+  assert.equal(ui.store.catalog(filter).jobs.length,2);
+  assert.equal(ui.user.stats().pending,1);
+  await ui.send('/menu');
+  await ui.click('Excluded companies');
+  await ui.click('Restore Example');
+  assert.equal(ui.user.catalog(filter).jobs.length,2);
+});
+
+test('application details, status history, replies and follow-up are private',async t=>{
+  const ui=setup(t);
+  const job=normalizeJob({title:'QA Engineer',company:'One',url:'https://example.org/a'});
+  ui.ingest([job]);
+  await ui.send('/find');
+  await ui.click('1. One · QA Engineer');
+  for(const label of ['Mark applied','Manage application','Change status','Interview','Edit note']) await ui.click(label);
+  const prompt=ui.last.id;
+  await ui.send('Wrong reply',prompt+1);
+  assert.equal(ui.user.application(job.id).note,'');
+  await ui.send('Panel on Friday',prompt);
+  await ui.click('Edit contact');
+  await ui.send('Recruiter',ui.last.id);
+  await ui.click('Reminder');
+  await ui.click('In 1 day');
+  const details=ui.user.application(job.id);
+  assert.equal(details.stage,'interview');
+  assert.equal(details.note,'Panel on Friday');
+  assert.equal(details.contact,'Recruiter');
+  assert.ok(details.due>Date.now());
+  ui.store.setJobAction(job.id,'applied');
+  assert.equal(ui.store.application(job.id).stage,'sent');
+  assert.equal(ui.store.application(job.id).note,null);
+  await ui.send('/menu');
+  await ui.click('Applications');
+  await ui.click('Interview · 1');
+  await ui.click('One · QA Engineer');
+  await ui.click('History');
+  assert.match(ui.last.text,/Interview/);
+  assert.match(ui.last.text,/Sent/);
+  ui.user.setJobAction(job.id,'unapply');
+  assert.equal(ui.user.application(job.id),null);
+  assert.throws(()=>ui.user.updateApplication(job.id,{note:'other'}),/applied/);
+});
+
+test('personal suggestions wait for approval and only change the selected search',async t=>{
+  const ui=setup(t);
+  const jobs=[1,2,3].map(i=>normalizeJob({title:'Senior QA Engineer '+i,url:'https://example.org/s'+i}));
+  ui.ingest(jobs);
+  for(const job of jobs) {
+    ui.user.setJobAction(job.id,'hidden');
+    ui.user.hideReason(job.id,'role');
+  }
+  await ui.send('/menu');
+  await ui.click('My week');
+  assert.match(ui.last.text,/Senior/);
+  assert.deepEqual(ui.user.all('searches')[0].exclude,[]);
+  await ui.click('Exclude from QA');
+  assert.deepEqual(ui.user.all('searches')[0].exclude,['Senior']);
+  assert.deepEqual(ui.store.all('searches')[0].exclude,[]);
+});
