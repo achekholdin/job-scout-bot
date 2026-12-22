@@ -23,7 +23,7 @@ const token = process.env.TELEGRAM_BOT_TOKEN,
   owner = process.env.TELEGRAM_OWNER_ID;
 if (!/^\d+:[\w-]+$/.test(token || "") || !/^\d+$/.test(owner || "")) {
   console.error(
-    "Заполните TELEGRAM_BOT_TOKEN и TELEGRAM_OWNER_ID в .env. Выполните npm run setup.",
+    "Set TELEGRAM_BOT_TOKEN and TELEGRAM_OWNER_ID in .env. Run npm run setup.",
   );
   process.exit(1);
 }
@@ -31,11 +31,11 @@ const dir = resolve(process.env.DATA_DIR || "./data");
 const database = join(dir, "jobs.sqlite");
 const [action, confirmOwner] = process.argv.slice(2);
 if (action !== undefined && (action !== "--bind-owner" || process.argv.length !== 4 || confirmOwner !== owner)) {
-  console.error("Для привязки укажите --bind-owner ID прежнего владельца. ID должен совпадать с TELEGRAM_OWNER_ID.");
+  console.error("To bind the database, provide the previous owner ID via --bind-owner ID. ID must match TELEGRAM_OWNER_ID.");
   process.exit(1);
 }
 if (action && !existsSync(database)) {
-  console.error("Нет jobs.sqlite для привязки. Проверьте DATA_DIR.");
+  console.error("None jobs.sqlite for binding. Check DATA_DIR.");
   process.exit(1);
 }
 mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -67,7 +67,7 @@ try {
   closeSync(fd);
 } catch {
   console.error(
-    "В data уже есть bot.lock. Остановите другую копию бота. Если она точно не работает, удалите устаревший bot.lock.",
+    "In data already contains bot.lock. Stop the other bot instance. Only if it has stopped, remove the stale bot.lock.",
   );
   process.exit(1);
 }
@@ -87,15 +87,15 @@ try {
   });
 } catch (error) {
   console.error(error instanceof OwnershipError || error instanceof LimitError ? error.message :
-    "Не удалось открыть, скопировать или обновить базу. Проверьте DATA_DIR, права доступа и свободное место.");
+    "Could not open, back up or update database. Check DATA_DIR, permissions and free space.");
   process.exit(1);
 }
 if (action === "--bind-owner") {
   store.close();
-  console.log("Привязка завершена. Проверенная копия до переноса:", store.backupPath);
+  console.log("Owner linked. Verified backup:", store.backupPath);
   process.exit(0);
 }
-if (store.backupPath) console.log("Личные источники изолированы. Копия до переноса:", store.backupPath);
+if (store.backupPath) console.log("Private sources isolated. Backup:", store.backupPath);
 store.installCompanySources(companies);
 store.metrics.start();
 const tg = new Telegram(token,fetch,store.metrics),
@@ -113,29 +113,29 @@ try {
   const bot = await tg.call("getMe");
   const processor = new UpdateProcessor(store, commands, tg, bot.id);
   const commonCommands = [
-    { command: "menu", description: "Настройки и поиски" },
-    { command: "find", description: "Найти вакансии" },
-    { command: "saved", description: "Сохранённые" },
-    { command: "applied", description: "Мои отклики" },
-    { command: "filters", description: "Настроить фильтры" },
-    { command: "notifications", description: "Мои уведомления" },
-    { command: "help", description: "Все команды" },
+    { command: "menu", description: "Settings and searches" },
+    { command: "find", description: "Find jobs" },
+    { command: "saved", description: "Saved jobs" },
+    { command: "applied", description: "Applications" },
+    { command: "filters", description: "Edit searches" },
+    { command: "notifications", description: "My notifications" },
+    { command: "help", description: "All commands" },
   ];
   await tg.call("setMyCommands", { commands: commonCommands });
   await tg.call("setMyCommands", {
     scope: { type: "chat", chat_id: Number(store.userId) },
     commands: [
       ...commonCommands,
-      { command: "status", description: "Состояние источников" },
-      { command: "metrics", description: "Очереди, задержки и ошибки" },
-      { command: "scan", description: "Проверить вакансии" },
-      { command: "users", description: "Участники и доступ" },
-      { command: "allow", description: "Выдать доступ по Telegram ID" },
-      { command: "revoke", description: "Отозвать доступ по Telegram ID" },
+      { command: "status", description: "Source health" },
+      { command: "metrics", description: "Queues, latency and errors" },
+      { command: "scan", description: "Scan for jobs" },
+      { command: "users", description: "Members and access" },
+      { command: "allow", description: "Grant access by Telegram ID" },
+      { command: "revoke", description: "Revoke access by Telegram ID" },
     ],
   });
-  await tg.send(store.userId, `JOB SCOUT BOT ${build.version} ЗАПУЩЕН! 🚀`);
-  console.log(`Job Scout Bot ${build.version} запущен. Для остановки Ctrl+C.`);
+  await tg.send(store.userId, `JOB SCOUT BOT ${build.version} STARTED! 🚀`);
+  console.log(`Job Scout Bot ${build.version} started. Stop with Ctrl+C.`);
   const timer = setInterval(() => {
     if (stopped) return;
     if (
@@ -143,14 +143,14 @@ try {
       Date.now() >= store.botConfig().nextScan &&
       engine.hasActiveSearches()
     ) {
-      engine.scan().catch(() => console.error("Ошибка проверки источников."));
+      engine.scan().catch(() => console.error("Source scan failed."));
     }
-    engine.deliver().catch(() => console.error("Ошибка доставки вакансий."));
+    engine.deliver().catch(() => console.error("Job delivery failed."));
   }, 15000);
   const runCommands = () => {
     if (stopped) return;
     try { processor.pump(); }
-    catch { console.error("Ошибка чтения журнала команд."); }
+    catch { console.error("Could not read command log."); }
   };
   const commandTimer = setInterval(runCommands, 250);
   processor.start(engine.delivery.slots);
@@ -168,7 +168,7 @@ try {
       console.error(
         e.message.startsWith("Telegram")
           ? e.message
-          : "Ошибка обработки команды",
+          : "Command processing failed",
       );
       await sleep(Math.max(3000, (e.retryAfter || 0) * 1000));
     }
@@ -178,15 +178,15 @@ try {
   await processor.stop();
   await engine.stop();
   store.close();
-  await tg.send(store.userId, "БОТ ВЫКЛЮЧЕН 😒").catch(console.error);
+  await tg.send(store.userId, "BOT STOPPED 😒").catch(console.error);
   process.exit(0);
 } catch (e) {
   console.error(
     e.message === "WEBHOOK_EXISTS"
-      ? "У бота установлен webhook. Используйте отдельного бота через BotFather."
+      ? "This bot uses a webhook. Use a separate bot via BotFather."
       : e.message.startsWith("Telegram")
         ? e.message
-        : "Не удалось запустить бота: проверьте настройки.",
+        : "Bot startup failed. Check settings.",
   );
   store.close();
   process.exit(1);

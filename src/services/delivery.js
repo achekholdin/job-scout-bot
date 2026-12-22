@@ -108,7 +108,7 @@ export class Delivery {
       await this.slots.take(user.userId);
       if (this.stopped || !ready(user,clock(),true) || !lease.renew() || localDay(user.config(),clock()) !== day) return;
       const jobs = [];
-      let text = 'Ежедневная подборка';
+      let text = 'Daily digest';
       for (const job of user.pending(batch.through)) {
         const hits = this.matching(user,job);
         if (!hits.length) { user.suppress(job.id); continue; }
@@ -144,8 +144,8 @@ export class Delivery {
     await this.slots.take(user.userId);
     if (this.stopped || !lease.renew() || user.config().paused || quietNow(user.config(),clock())) return false;
     const text = failed
-      ? `⚠️ Источник ${failed.name}: ${failed.error}\nЭто ошибка проверки, а не отсутствие вакансий. Подробности: /status`
-      : `Ошибки при проверке компаний ID Agent: ${companies.length}. Подробности по источникам в /status.`;
+      ? `⚠️ Source ${failed.name}: ${failed.error}\nThe scan failed. Check: /status`
+      : `Company scan errors ID Agent: ${companies.length}. Source details in /status.`;
     try {
       await this.tg.send(user.userId,text);
     } catch (error) {

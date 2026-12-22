@@ -115,17 +115,17 @@ export class PilotMetrics {
 }
 
 export function duration(ms) {
-  if (ms==null) return 'нет замеров';
-  if (ms<1000) return Math.round(Math.max(0,ms))+' мс';
-  if (ms<60000) return (ms/1000).toFixed(1).replace('.',',')+' с';
-  if (ms<3600000) return Math.floor(ms/60000)+' мин';
-  return Math.floor(ms/3600000)+' ч '+Math.floor(ms/60000%60)+' мин';
+  if (ms==null) return 'no samples';
+  if (ms<1000) return Math.round(Math.max(0,ms))+' ms';
+  if (ms<60000) return (ms/1000).toFixed(1)+' s';
+  if (ms<3600000) return Math.floor(ms/60000)+' min';
+  return Math.floor(ms/3600000)+' h '+Math.floor(ms/60000%60)+' min';
 }
 
-const size = bytes=>bytes==null?'нет данных':(bytes/1048576).toFixed(1).replace('.',',')+' МиБ';
-const times = (data,format=duration)=>data.count ? `${format(data.p50)} / ${format(data.p95)} · всего ${data.count}` : 'нет замеров';
-const sqliteTime = ms=>ms<1 ? Math.round(ms*1000)+' мкс' : duration(ms);
-const fraction = (n,total)=>total ? `${n}/${total} (${Math.round(n/total*100)}%)` : 'нет замеров';
+const size = bytes=>bytes==null?'no data':(bytes/1048576).toFixed(1)+' MiB';
+const times = (data,format=duration)=>data.count ? `${format(data.p50)} / ${format(data.p95)} · total ${data.count}` : 'no samples';
+const sqliteTime = ms=>ms<1 ? Math.round(ms*1000)+' µs' : duration(ms);
+const fraction = (n,total)=>total ? `${n}/${total} (${Math.round(n/total*100)}%)` : 'no samples';
 
 export function metricsReport(data,queues,now=Date.now()) {
   const {source,telegram} = data;
@@ -133,37 +133,37 @@ export function metricsReport(data,queues,now=Date.now()) {
   const backlog = rows=>{
     const count = rows.reduce((sum,row)=>sum+row.n,0);
     const largest = rows.reduce((max,row)=>Math.max(max,row.n),0);
-    return count ? `${count} · чатов ${rows.length} · максимум на чат ${largest} · ждут до ${duration(now-rows[0].oldest)}` : '0';
+    return count ? `${count} · chats ${rows.length} · max per chat ${largest} · oldest ${duration(now-rows[0].oldest)}` : '0';
   };
   return [
-    `Мониторинг · с запуска ${duration(data.elapsed)}`,
-    '', 'Чаты с доступом, включая владельца',
-    `Всего — ${registered} · с подпиской — ${subscribed} · без паузы — ${unpaused}`,
-    `С запуска получили ответ — ${answered} · вакансии — ${notified} · оба вида — ${both}`,
-    '', 'Сейчас в очередях',
-    'Команды и ответы — '+backlog(queues.commands),
-    'Вакансии — '+backlog(queues.notices),
-    `На паузе — ${queues.paused} · в дневных подборках — ${queues.daily}`,
-    '', `Задержка p50 / p95 · последние ${capacity} замеров каждого вида`,
-    'Ответы — '+times(data.commands),
-    'Мгновенные уведомления — '+times(data.instant),
-    'Дневные подборки — '+times(data.daily),
-    'Обходы — '+times(data.scans),
-    'Оценки ИИ — '+times(data.ai),
-    'Цикл Node.js — '+times(data.loop),
-    'Начало записи SQLite — '+times(data.writeWait,sqliteTime),
-    'Транзакции SQLite — '+times(data.writeDuration,sqliteTime),
-    'Ошибки начала записи — '+data.writeStartErrors,
-    '', 'Сбор и ошибки с запуска',
-    data.scanning===null ? 'Последний обход — '+duration(data.lastScan) : 'Текущий обход идёт '+duration(data.scanning),
-    'Ошибки источников — '+fraction(source.errors,source.success+source.errors),
-    'Неполные или отфильтрованные выдачи — '+fraction(source.partial,source.success),
-    `Предупреждения — ${source.warnings} · HTTP 429 источников — ${source.limited}`,
-    'Ошибки Telegram — '+fraction(telegram.errors,telegram.calls)+` · HTTP 429 — ${telegram.limited}`,
-    `Сбои команд — ${data.commandErrors} · отправки вакансий — ${data.deliveryErrors}`,
-    `Сбои ИИ — ${data.aiErrors} · из кэша — ${data.aiCached}`,
-    '', `Память RSS — ${size(data.rss)} · CPU в среднем — ${data.cpuPercent.toFixed(1).replace('.',',')}%`,
+    `Monitoring · uptime ${duration(data.elapsed)}`,
+    '', 'Chats with access, including owner',
+    `Total — ${registered} · subscribed — ${subscribed} · unpaused — ${unpaused}`,
+    `Chats receiving replies since startup — ${answered} · jobs — ${notified} · both — ${both}`,
+    '', 'Current queues',
+    'Commands and replies — '+backlog(queues.commands),
+    'Jobs — '+backlog(queues.notices),
+    `Paused — ${queues.paused} · daily digests — ${queues.daily}`,
+    '', `Latency p50 / p95 · last ${capacity} samples per category`,
+    'Replies — '+times(data.commands),
+    'Instant alerts — '+times(data.instant),
+    'Daily digests — '+times(data.daily),
+    'Scans — '+times(data.scans),
+    'AI scores — '+times(data.ai),
+    'Node.js event loop — '+times(data.loop),
+    'Write start SQLite — '+times(data.writeWait,sqliteTime),
+    'Transactions SQLite — '+times(data.writeDuration,sqliteTime),
+    'Write start errors — '+data.writeStartErrors,
+    '', 'Collection and errors since startup',
+    data.scanning===null ? 'Last scan — '+duration(data.lastScan) : 'Scan in progress for '+duration(data.scanning),
+    'Source errors — '+fraction(source.errors,source.success+source.errors),
+    'Partial or filtered results — '+fraction(source.partial,source.success),
+    `Warnings — ${source.warnings} · HTTP 429 sources — ${source.limited}`,
+    'Telegram errors — '+fraction(telegram.errors,telegram.calls)+` · HTTP 429 — ${telegram.limited}`,
+    `Command failures — ${data.commandErrors} · delivery failures — ${data.deliveryErrors}`,
+    `AI failures — ${data.aiErrors} · cache hits — ${data.aiCached}`,
+    '', `RSS memory — ${size(data.rss)} · CPU average — ${data.cpuPercent.toFixed(1)}%`,
     `SQLite — ${size(queues.bytes)} · WAL — ${size(queues.wal)}`,
-    'Возраст включает тихие часы и ожидание по расписанию.',
+    'Age includes quiet hours and scheduled waits.',
   ].join('\n');
 }

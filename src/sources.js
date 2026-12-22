@@ -13,7 +13,7 @@ const dedupe = jobs => [...new Map(jobs.map(j=>[j.id,j])).values()];
 function safeJob(j) { try {return normalizeJob(j);} catch {return null;} }
 
 export function parseAshby(data, source) {
-  if (!Array.isArray(data?.jobs)) throw Error('Неожиданный формат Ashby');
+  if (!Array.isArray(data?.jobs)) throw Error('Unexpected format Ashby');
   const jobs = data.jobs.filter(post => post?.isListed !== false).map(post => {
     const countries = [post?.address?.postalAddress?.addressCountry,
       ...(post?.secondaryLocations || []).map(location => location.address?.addressCountry)].filter(Boolean);
@@ -30,7 +30,7 @@ export function parseAshby(data, source) {
       publishedAt:post?.publishedAt,employmentType:post?.employmentType,salary
     });
   });
-  if (jobs.some(job => !job)) throw Error('Неожиданный формат объявления Ashby');
+  if (jobs.some(job => !job)) throw Error('Unexpected format for job listing on Ashby');
   return jobs;
 }
 function walkLD(value, out) {
@@ -93,7 +93,7 @@ export function parseEmail(html, text, source) {
   return dedupe(jobs);
 }
 async function email(source) {
-  for(const key of ['IMAP_HOST','IMAP_USER','IMAP_PASSWORD']) if(!process.env[key]) throw Error(`${key} не задан в .env`);
+  for(const key of ['IMAP_HOST','IMAP_USER','IMAP_PASSWORD']) if(!process.env[key]) throw Error(`${key} missing from .env`);
   const c=new ImapFlow({host:process.env.IMAP_HOST,port:Number(process.env.IMAP_PORT||993),secure:true,auth:{user:process.env.IMAP_USER,pass:process.env.IMAP_PASSWORD},logger:false,connectionTimeout:20000,greetingTimeout:20000,socketTimeout:45000});
   await c.connect();
   try {
@@ -105,13 +105,13 @@ async function email(source) {
       const ids=(await c.search(query,{uid:true})).filter(id=>id>old).sort((a,b)=>a-b).slice(0,50);
       let last=old, jobs=[], unparsed=0;
       if(ids.length) for await(const msg of c.fetch(ids,{source:true,size:true},{uid:true})) {
-        if(msg.size>3000000) throw Error('Письмо более 3 МБ: переместите его из JobAlerts');
+        if(msg.size>3000000) throw Error('Message exceeds 3 MB. Move it out of JobAlerts');
         const p=await simpleParser(msg.source,{skipHtmlToText:true,skipTextToHtml:true});
         const found=parseEmail(typeof p.html==='string'?p.html:'',p.text||'',source);
         if(!found.length) unparsed++;
         jobs.push(...found); last=Math.max(last,msg.uid);
       }
-      return {jobs:dedupe(jobs),cursor:{validity,uid:last},warning:unparsed?`${unparsed} писем без распознанных вакансий. Проверьте формат ссылок/названий.`:''};
+      return {jobs:dedupe(jobs),cursor:{validity,uid:last},warning:unparsed?`${unparsed} messages with no recognized jobs. Check link format/titles.`:''};
     } finally{lock.release();}
   } finally {await c.logout().catch(()=>c.close());}
 }
@@ -145,7 +145,7 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
   }
   if(source.type==='email') {
     if(!source.private || !userId || userId!==process.env.TELEGRAM_OWNER_ID) {
-      throw Error('IMAP доступен только владельцу в личном режиме');
+      throw Error('IMAP available only to the owner in single-user mode');
     }
     return email(source);
   }
@@ -160,7 +160,7 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
     if(source.type==='rss' || source.type==='personio') {
       const $=cheerio.load(body,{xmlMode:true});
       const rss=source.type==='rss';
-      if(!$(rss?'rss > channel':'workzag-jobs').length) throw Error('Неожиданный формат XML вакансий');
+      if(!$(rss?'rss > channel':'workzag-jobs').length) throw Error('Unexpected format XML jobs');
       jobs=$(rss?'channel > item':'workzag-jobs > position').toArray().map(el=>{
         const field=key=>$(el).children(key).first().text().trim();
         return normalizeJob({title:field(rss?'title':'name'),url:rss?field('link'):new URL('/job/'+field('id'),url).href,
@@ -171,12 +171,12 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
     } else {
       const data=JSON.parse(body);
       if(source.type==='breezy') {
-        if(!Array.isArray(data)) throw Error('Неожиданный формат Breezy');
+        if(!Array.isArray(data)) throw Error('Unexpected format Breezy');
         jobs=data.map(j=>normalizeJob({title:j.name,url:j.url,company:source.name,description:plain(j.description),
           location:[j.location?.city,j.location?.country?.name].filter(Boolean).join(', '),mode:j.location?.is_remote?'remote':'',publishedAt:j.published_date}));
         complete=true;
       } else {
-        if(!Array.isArray(data.result)) throw Error('Неожиданный формат BambooHR');
+        if(!Array.isArray(data.result)) throw Error('Unexpected format BambooHR');
         jobs=data.result.map(j=>normalizeJob({title:j.jobOpeningName,url:new URL('/careers/'+encodeURIComponent(j.id),url).href,
           company:source.name,location:[j.atsLocation?.city||j.location?.city,j.atsLocation?.country].filter(Boolean).join(', '),
           mode:j.isRemote===true?'remote':'',employmentType:j.employmentStatusLabel}));
@@ -188,9 +188,9 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
   } else if(source.type==='zerodha') {
     const url=new URL('/api/jobs',source.url);
     const data=JSON.parse(await loadHtml(url.href,new Set([url.hostname])));
-    if(data.success!==true||!Array.isArray(data.data)) throw Error('Неожиданный формат Zerodha');
+    if(data.success!==true||!Array.isArray(data.data)) throw Error('Unexpected format Zerodha');
     jobs=data.data.map(j=>{
-      if(!j.name) throw Error('Неожиданный формат вакансии Zerodha');
+      if(!j.name) throw Error('Unexpected job format Zerodha');
       const job=normalizeJob({title:j.job_title,url:source.url,company:source.name,location:j.location,
         mode:({Onsite:'onsite',Remote:'remote',Hybrid:'hybrid'})[j.location_type],description:plain(j.description)});
       // The board opens individual jobs in a dialog at a shared URL.
@@ -204,14 +204,14 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
   } else if(source.type==='gem') {
     const url=new URL(`/job_board/v0/${encodeURIComponent(source.board)}/job_posts/`,'https://api.gem.com');
     const data=JSON.parse(await load(url.href,5000000,new Set([url.hostname])));
-    if(!Array.isArray(data)) throw Error('Неожиданный формат Gem');
+    if(!Array.isArray(data)) throw Error('Unexpected format Gem');
     jobs=data.map(j=>normalizeJob({title:j.title,url:j.absolute_url,company:source.name,
       location:j.location?.name,description:j.content_plain||plain(j.content),publishedAt:j.first_published_at}));
     complete=true;
   } else if(source.type==='workable') {
     const url=`https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(source.board)}?details=true`;
     const data=JSON.parse(await load(url,16000000,new Set(['apply.workable.com'])));
-    if(!Array.isArray(data.jobs)) throw Error('Неожиданный формат Workable');
+    if(!Array.isArray(data.jobs)) throw Error('Unexpected format Workable');
     jobs=data.jobs.map(j=>normalizeJob({title:j.title,url:j.url,applyUrl:j.application_url,company:source.name,
       location:[j.city,j.state,j.country].filter(Boolean).join(', '),mode:j.telecommuting?'remote':'',
       description:plain(j.description),publishedAt:j.published_on,employmentType:j.employment_type}));
@@ -219,7 +219,7 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
   } else if(source.type==='recruitee') {
     const url=new URL('/api/offers/',source.url);
     const data=JSON.parse(await load(url.href,10000000,new Set([url.hostname])));
-    if(!Array.isArray(data.offers)) throw Error('Неожиданный формат Recruitee');
+    if(!Array.isArray(data.offers)) throw Error('Unexpected format Recruitee');
     jobs=data.offers.map(j=>normalizeJob({title:j.title,url:j.careers_url,company:source.name,location:j.location,
       description:plain(j.description),mode:j.remote?'remote':'',publishedAt:j.published_at}));
     complete=true;
@@ -229,7 +229,7 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
     complete=true;
   } else if(source.type==='adzuna') {
     const {ADZUNA_APP_ID,ADZUNA_APP_KEY}=process.env;
-    if(!ADZUNA_APP_ID||!ADZUNA_APP_KEY) throw Error('ADZUNA_APP_ID и ADZUNA_APP_KEY нужны в .env');
+    if(!ADZUNA_APP_ID||!ADZUNA_APP_KEY) throw Error('ADZUNA_APP_ID and ADZUNA_APP_KEY required in .env');
     const url=new URL(`https://api.adzuna.com/v1/api/jobs/${encodeURIComponent(source.market)}/search/1`);
     url.search=new URLSearchParams({app_id:ADZUNA_APP_ID,app_key:ADZUNA_APP_KEY,what:source.query,results_per_page:'50',sort_by:'date'});
     const pageLimit=Math.max(1,Math.min(5,Number(source.pages)||1));
@@ -237,7 +237,7 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
     for(let page=1;page<=pageLimit;page++) {
       url.pathname=`/v1/api/jobs/${encodeURIComponent(source.market)}/search/${page}`;
       const data=JSON.parse(await load(url.href));
-      if(!Array.isArray(data?.results)) throw Error('Неожиданный формат Adzuna');
+      if(!Array.isArray(data?.results)) throw Error('Unexpected format Adzuna');
       posts.push(...data.results);
       if(data.results.length<50) break;
       const lastDate=Date.parse(data.results.at(-1)?.created);
@@ -259,9 +259,9 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
       const url=new URL(`https://api.smartrecruiters.com/v1/companies/${company}/postings?limit=100&offset=${offset}`);
       if(term) url.searchParams.set('q',term);
       const data=JSON.parse(await load(url.href));
-      if(!Array.isArray(data.content)||!Number.isSafeInteger(data.totalFound)||data.totalFound<0) throw Error('Неожиданный формат SmartRecruiters');
+      if(!Array.isArray(data.content)||!Number.isSafeInteger(data.totalFound)||data.totalFound<0) throw Error('Unexpected format SmartRecruiters');
       for(const post of data.content) {
-        if(!post.id||!post.name) throw Error('Неожиданный формат объявления SmartRecruiters');
+        if(!post.id||!post.name) throw Error('Unexpected format for job listing on SmartRecruiters');
         const loc=post.location||{};
         items.push(normalizeJob({url:`https://jobs.smartrecruiters.com/${company}/${encodeURIComponent(post.id)}`,
           title:post.name,company:post.company?.name||source.board,location:loc.fullLocation||[loc.city,loc.country].filter(Boolean).join(', '),
@@ -272,7 +272,7 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
   } else if(source.type==='greenhouse') {
     const url=`https://boards-api.greenhouse.io/v1/boards/${source.board}/jobs`;
     const data=JSON.parse(await load(source.boardTitles?url:url+'?content=true',source.catalog?24000000:5000000));
-    if(!Array.isArray(data.jobs)) throw Error('Неожиданный формат Greenhouse');
+    if(!Array.isArray(data.jobs)) throw Error('Unexpected format Greenhouse');
     const posts=source.boardTitles?data.jobs.filter(j=>any(j.title,source.boardTitles)):data.jobs;
     jobs=posts.map(j=>safeJob({title:j.title,url:j.absolute_url,description:plain(j.content),location:j.location?.name,company:source.board})).filter(Boolean);
     complete=jobs.length===posts.length;
@@ -281,18 +281,18 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
     for(let skip=0;skip<10000;skip+=100) {
       const host=source.region==='eu'?'api.eu.lever.co':'api.lever.co';
       const data=JSON.parse(await load(`https://${host}/v0/postings/${source.board}?mode=json&skip=${skip}&limit=100`));
-      if(!Array.isArray(data)) throw Error('Неожиданный формат Lever');
+      if(!Array.isArray(data)) throw Error('Unexpected format Lever');
       received+=data.length;
       jobs.push(...data.map(j=>safeJob({title:j.text,url:j.hostedUrl,applyUrl:j.applyUrl,description:plain(j.description)+' '+(j.lists||[]).map(l=>plain(l.content)).join(' '),location:(j.categories?.allLocations||[]).join('; ')||j.categories?.location,company:source.board,mode:({remote:'remote',hybrid:'hybrid',onsite:'onsite','on-site':'onsite'})[j.workplaceType]||'',salary:j.salaryRange?{min:j.salaryRange.min,max:j.salaryRange.max,currency:j.salaryRange.currency,period:({per_year:'year',per_month:'month',per_hour:'hour',year:'year',month:'month',hour:'hour'})[j.salaryRange.interval],kind:'unknown'}:null})).filter(Boolean));
       if(data.length<100){done=true;break;}
     }
-    if(!done) throw Error('Слишком много вакансий Lever: достигнут лимит пагинации');
+    if(!done) throw Error('Too many jobs Lever: page limit reached');
     complete=jobs.length===received;
   } else if(['devbg','html'].includes(source.type)) {
     const url=source.type==='devbg'?'https://dev.bg/company/jobs/quality-assurance/':source.url;
     jobs=parseHtml(await loadHtml(url),{...source,url});
-    if(!jobs.length) throw Error('0 распознанных вакансий: проверьте страницу и CSS-селектор');
+    if(!jobs.length) throw Error('0 recognized jobs. Check page and CSS-selector');
     if(source.type==='devbg') await enrichDevBg(jobs,loadHtml);
-  } else throw Error('Неизвестный тип источника');
+  } else throw Error('Unknown source type');
   return {jobs:dedupe(jobs).map(j=>({...j,...(source.catalog?{company:source.name}:{}),source:source.name,sourceId:source.id})),complete,...(warning?{warning}:{}),...(cursor!==undefined?{cursor}:{})};
 }

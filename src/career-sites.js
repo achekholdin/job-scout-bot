@@ -155,7 +155,7 @@ async function discoverDetails(source,$,searches,getPage,parseHtml) {
       if (link) candidates.add(link);
     }
   }
-  if (!candidates.size) throw Error('0 распознанных вакансий: сайт не опубликовал доступные ссылки на карточки');
+  if (!candidates.size) throw Error('0 recognized jobs. The site provided no job links');
   const terms=searchTerms(searches);
   const links=[...candidates].sort((a,b)=>Number(any(b.replace(/[-_/]/g,' '),terms))-Number(any(a.replace(/[-_/]/g,' '),terms))||a.localeCompare(b));
   const start=(source.cursor?.offset||0)%links.length;
@@ -169,7 +169,7 @@ async function discoverDetails(source,$,searches,getPage,parseHtml) {
   }
   if (!jobs.length && firstError) throw firstError;
   return {jobs,complete:false,cursor:{offset:(start+count)%links.length},
-    warning:jobs.length?'':'В проверенных карточках нет структурированных вакансий JobPosting'};
+    warning:jobs.length?'':'No structured jobs on checked pages JobPosting'};
 }
 
 export async function collectCareerPage(source, searches, getPage, parseHtml) {
@@ -178,14 +178,14 @@ export async function collectCareerPage(source, searches, getPage, parseHtml) {
   if(source.embedded==='acronis' || source.embedded==='owlcat') {
     if(source.embedded==='acronis') {
       const posts=JSON.parse(initial('#app-state').text()).workday?.items;
-      if(!Array.isArray(posts)) throw Error('Неожиданный формат списка Acronis');
+      if(!Array.isArray(posts)) throw Error('Unexpected list format Acronis');
       return {jobs:posts.map(j=>normalizeJob({title:j.title,url:j.url,company:source.name,
         location:[j.primaryLocation,...(j.additionalLocations||[])].map(l=>l?.descriptor).filter(Boolean).join('; '),
         publishedAt:j.startDate,description:load(j.jobDescription || '').text()})),complete:false};
     }
     const groups=JSON.parse(initial('#__NEXT_DATA__').text()).props?.pageProps?.initialState?.contentStore?.jobs?.data;
     const posts=groups?.find(g=>g.id===0)?.jobs;
-    if(!Array.isArray(posts)) throw Error('Неожиданный формат списка Owlcat');
+    if(!Array.isArray(posts)) throw Error('Unexpected list format Owlcat');
     return {jobs:posts.map(j=>normalizeJob({title:j.title,url:new URL('/careers/'+encodeURIComponent(j.id),source.url).href,
       company:source.name,publishedAt:j.published,description:j.subtitle})),complete:false};
   }
@@ -197,13 +197,13 @@ export async function collectCareerPage(source, searches, getPage, parseHtml) {
   for (const page of pages) {
     if (visited.has(page)) continue;
     if (visited.size >= 40) return {jobs:[...jobs.values()],complete:false,
-      cursor:{filterOffset:filters.length>39 ? (start+39)%filters.length : 0},warning:'Достигнут лимит страниц карьерного сайта'};
+      cursor:{filterOffset:filters.length>39 ? (start+39)%filters.length : 0},warning:'Career site page limit reached'};
     visited.add(page);
     let html=first;
     if (page!==source.url) {
       try { html=await getPage(page); } catch(error) {
         if (!jobs.size || !/^HTTP (400|404|422):/.test(error.message)) throw error;
-        warning='Сайт отклонил параметр запроса. Для полученных вакансий использованы локальные фильтры.';
+        warning='Site rejected a query parameter. Local filters applied to retrieved jobs.';
         continue;
       }
     }
@@ -221,7 +221,7 @@ export async function collectCareerPage(source, searches, getPage, parseHtml) {
     }
   }
   if (!jobs.size && !recognized && !source.selector) return discoverDetails(source,initial,searches,getPage,parseHtml);
-  if (!jobs.size && !recognized) throw Error('0 распознанных вакансий: проверьте карьерную страницу');
+  if (!jobs.size && !recognized) throw Error('0 recognized jobs. Check the careers page');
   // HTML can be truncated by a "load more" button or filtered by the site.
   return {jobs:[...jobs.values()],complete:false,warning,cursor:null};
 }
@@ -233,10 +233,10 @@ export async function collectWorkday(source, searches, post) {
   const endpoint = new URL(`/wday/cxs/${tenant}/${board}/jobs`,root);
   return collectQueryPages(source,queryTerms(searches),50,async (term,page,offset,previous)=>{
     const data = JSON.parse(await post(endpoint.href,{appliedFacets:{},limit:20,offset,searchText:term}));
-    if (!Array.isArray(data.jobPostings)) throw Error('Неожиданный формат Workday');
+    if (!Array.isArray(data.jobPostings)) throw Error('Unexpected format Workday');
     const total = data.total ?? (page ? previous : undefined);
     const jobs = data.jobPostings.map(item=>{
-      if (!item.externalPath?.startsWith('/job/')) throw Error('Неожиданный формат вакансии Workday');
+      if (!item.externalPath?.startsWith('/job/')) throw Error('Unexpected job format Workday');
       const url = new URL(root.pathname.replace(/\/$/,'')+item.externalPath,root);
       return normalizeJob({title:item.title,url:url.href,company:source.name,location:item.locationsText});
     });

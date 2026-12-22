@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.18
+
+- Switched the bot interface, alerts, AI instructions and diagnostics to English.
+- Added confirmation for deleting searches and sources, undo for saved jobs and application marks, and a warning before saving a search without keywords or a profession.
+- Made regions and work setups editable as multiple choices. Preview requests now run only on demand. Changing alert frequency preserves a pause.
+
 ## 2.1.0
 
 - Поиск, сохранённые вакансии и отклики открываются из главного меню. Мастер показывает примеры из каталога перед сохранением.

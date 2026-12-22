@@ -7,136 +7,118 @@ import { boards, boardFromUrl, validBoard, careerSite, sameSource } from './boar
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
 import { menu, memberMenu, jobActions, jobMessage } from './telegram.js';
-const memberIntro='Поиск по публичному каталогу. Настройте свои фильтры и выберите режим через /notifications. При включении уведомлений ключевые слова могут передаваться сайтам работодателей для поиска.';
+const memberIntro='Search public jobs and set up alerts. When alerts are enabled, employers’ sites may receive your search terms.';
 const memberHelp=`${memberIntro}
-/menu — меню
-/find — найти вакансии
-/searches — мои поиски и их номера
-/filters — изменить фильтры
-/add — создать поиск
-/set ID поле значение — изменить поиск
-/remove ID — удалить поиск
-/saved — сохранённые вакансии
-/applied — мои отклики
-/cancel — отменить ввод
-/version — версия бота
-/notifications — очередь и выбор режима
-/delivery instant или /delivery daily — включить уведомления
-/pause и /resume — приостановить или включить
-/quiet 22:00-08:00 или /quiet off
-/timezone Europe/Sofia — часовой пояс`;
-export const help=`Команды (значения без угловых скобок):
-/menu — меню
-/allow ID — дать доступ к публичному каталогу (сбор почты приостановится)
-/revoke ID — отозвать доступ
-/users — список участников
-/searches — поиски
-/filters — открыть редактор фильтров
-/add — создать фильтр по шагам
-/add Название | фраза 1, фраза 2
-/set ID поле значение
-/remove ID — удалить поиск
-/sources [страница] — источники
+
+/menu — main menu
+/find — find jobs
+/searches — list your searches and IDs
+/filters — edit searches
+/add — create a search
+/set ID field value — edit a search
+/remove ID — delete a search
+/saved — saved jobs
+/applied — application history
+/cancel — cancel input
+/version — bot version
+/notifications — alert settings and queue
+/delivery instant or /delivery daily — choose frequency
+/pause and /resume — pause or enable alerts
+/quiet 22:00-08:00 or /quiet off
+/timezone Europe/Sofia — set time zone`;
+export const help=`${memberHelp}
+
+/allow ID — grant access and pause mailbox collection
+/revoke ID — revoke access
+/users — list members
+/sources [page] — list sources
 /source devbg
 /source email
 /source greenhouse board_token
 /source lever company_slug [eu]
 /source ashby company_slug
-/source https://jobs.ashbyhq.com/company — подключить компанию по ссылке
+/source https://jobs.ashbyhq.com/company
 /source smartrecruiters company
-/source pages ID 3 — лимит страниц Adzuna за обход (1–5)
-/coverage — статистика источников за неделю
-/source adzuna gb QA Engineer — поиск по рынку и фразе
-/source html Название | https://host/path | a.job-link
+/source pages ID 3 — Adzuna pages per scan (1–5)
+/coverage — weekly source stats
+/source adzuna gb QA Engineer
+/source html Name | https://host/path | a.job-link
 /source enable ID / disable ID / remove ID
-/interval 60 — проверка каждые 60 минут (30–1440)
-/quiet 22:00-08:00 или /quiet off
-/timezone Europe/Sofia
-/pause /resume
-/delivery instant | daily — режим уведомлений
-/notifications — моя очередь и режим доставки
-/scan — проверить сейчас (с учётом backoff источников)
-/status [страница] — ошибки и очередь
-/metrics — задержки, очереди и ресурсы
-/version — версия бота
-/find ID [страница] [слова] — поиск по каталогу
-/preview ID — первая страница каталога
-/saved — сохранённые вакансии
-/applied — история откликов
-/profile текст — профиль для локального ИИ
-/ai on или /ai off
-/cancel — отменить ввод
+/interval 60 — scan interval in minutes (30–1440)
+/scan — scan now, observing retry delays
+/status [page] — sources and errors
+/metrics — latency, queues and resources
+/find ID [page] [words]
+/preview ID — first page
+/profile text — profile for local AI
+/ai on or /ai off
 
-Поля /set: keywords, exclude, locations, regions, remoteFrom, mobility, levels, mode, scope, salary, unknown, enabled, name.
-Пример: /set 1 keywords QA Engineer, Manual QA
-/set 1 exclude Automation, Lead
-/set 1 locations Sofia, София
-/set 1 regions eea
-/set 1 remoteFrom BG
-/set 1 mobility relocation
-/set 1 mode any
-/set 1 scope title
-/set 1 salary 2800 EUR month net
-/set 1 unknown allow
-Справочник: docs/SETUP_RU.md`;
+/set fields include keywords, skills, exclude, locations, regions, remoteFrom, mobility, levels, mode, scope, salary, unknown, enabled, name.
+/set 1 keywords QA Engineer, Manual QA
+/set 1 salary 2800 EUR month net`;
 
 const textFields = {
-  name: {label:'Название', example:'QA Sofia'},
-  keywords: {label:'Ключевые фразы', example:'QA Engineer, Manual QA'},
-  skills: {label:'Желательные навыки', example:'Playwright, SQL',clear:'-'},
-  exclude: {label:'Исключения', example:'Automation, Lead', clear:'-'},
-  locations: {label:'Локации', example:'Sofia, София', clear:'-'},
-  remoteFrom: {label:'Удалённо из страны', example:'BG', clear:'-'},
-  levels: {label:'Уровни', example:'junior, middle, senior', clear:'-'},
-  salary: {label:'Минимальная зарплата', example:'2800 EUR month net', clear:'off'}
+  name: {label:'Name', example:'QA Sofia'},
+  keywords: {label:'Keywords', example:'QA Engineer, Manual QA'},
+  skills: {label:'Preferred skills', example:'Playwright, SQL',clear:'-'},
+  exclude: {label:'Exclude', example:'Automation, Lead', clear:'-'},
+  locations: {label:'Locations', example:'Sofia, London', clear:'-'},
+  remoteFrom: {label:'Work remotely from', example:'BG', clear:'-'},
+  levels: {label:'Seniority', example:'junior, middle, senior', clear:'-'},
+  salary: {label:'Minimum salary', example:'2800 EUR month net', clear:'off'}
 };
 const choiceFields = {
-  role: {label:'Профессия',values:{any:'Любая',qa:'QA и тестирование'}},
-  mobility: {label:'Релокация и виза', values:{any:'Без ограничения',relocation:'Поддержка релокации',visa:'Визовое спонсорство'}},
-  mode: {label:'Формат работы', values:{any:'Любой', remote:'Удалённо', hybrid:'Гибрид', onsite:'В офисе'}},
-  scope: {label:'Где искать фразы', values:{title:'В названии', all:'В названии и описании'}},
-  unknown: {label:'Если данных о вакансии мало', values:{allow:'Показывать вакансию', reject:'Пропускать вакансию'}},
-  enabled: {label:'Состояние поиска', values:{on:'Включён', off:'Выключен'}}
+  role: {label:'Profession',values:{any:'Any',qa:'QA and testing'}},
+  mobility: {label:'Relocation and visas', values:{any:'No restrictions',relocation:'Relocation support',visa:'Visa sponsorship'}},
+  mode: {label:'Work setup', values:{any:'Any', remote:'Remote', hybrid:'Hybrid', onsite:'On-site'}},
+  scope: {label:'Search in', values:{title:'Title', all:'Title and description'}},
+  unknown: {label:'Missing details', values:{allow:'Include', reject:'Skip'}},
+  enabled: {label:'Search status', values:{on:'Enabled', off:'Disabled'}}
 };
 const button = (text, callback_data) => ({text,callback_data});
 const keyboard = (...rows) => ({inline_keyboard:rows});
 function notificationPanel(user,replies) {
   const c=user.config();
   const enabled=user.deliveryEnabled && !c.paused;
-  const mode=c.deliveryMode==='daily'?'подборка с 09:00':'сразу';
-  const state=!user.deliveryEnabled?'выключены':c.paused?'на паузе':mode;
-  const lines=[`Уведомления: ${state}`,`Часовой пояс: ${c.timezone}`,`Тихие часы: ${c.quiet}`,
-    `В очереди: ${user.stats().pending}`];
+  const mode=c.deliveryMode==='daily'?'daily from 09:00':'instant';
+  const state=!user.deliveryEnabled?'off':c.paused?'paused':mode;
+  const lines=[`Notifications: ${state}`,`Time zone: ${c.timezone}`,`Quiet hours: ${c.quiet}`,
+    `Queued: ${user.stats().pending}`];
   const oldest=user.oldestPending();
-  if(oldest!=null) lines.push('Самая старая вакансия ждёт '+duration(Date.now()-oldest)+'.');
+  if(oldest!=null) lines.push('Oldest job waiting '+duration(Date.now()-oldest)+'.');
   if(user.role==='member') {
     const {used,limit}=user.usage();
-    lines.push(`Обращения к каталогу за сутки: ${used}/${limit}. Сброс в 00:00 UTC.`);
+    lines.push(`Daily catalog requests: ${used}/${limit}. Resets at 00:00 UTC.`);
   }
-  if(!user.deliveryEnabled) lines.push('При включении — до 10 свежих совпадений, затем новые вакансии. Ключевые слова могут передаваться сайтам работодателей.');
-  if(c.deliveryError==='blocked') lines.push('Telegram отклонил отправку. Для возобновления используйте /resume.');
-  if(c.deliveryError==='rejected') lines.push('Telegram отклонил сообщение. Проверьте вакансии через /find.');
-  if(c.nextDelivery>Date.now()) lines.push('Доставка временно отложена. Бот повторит попытку автоматически.');
+  if(!user.deliveryEnabled) lines.push('Enable to receive up to 10 recent matches, then new jobs. Your keywords may be sent to employer sites.');
+  if(c.deliveryError==='blocked') lines.push('Telegram blocked delivery. To restart use /resume.');
+  if(c.deliveryError==='rejected') lines.push('Telegram rejected a message. Check jobs with /find.');
+  if(c.nextDelivery>Date.now()) lines.push('Delivery delayed. We will retry automatically.');
   const uncertain=user.uncertainCount();
-  if(uncertain) lines.push(`Отправка не подтверждена: ${uncertain}. Проверьте /find. Автоповтор отключён, чтобы избежать дублей.`);
+  if(uncertain) lines.push(`Unconfirmed deliveries: ${uncertain}. Check /find. Automatic retry is off to prevent duplicates.`);
   return replies.send(lines.join('\n'),keyboard(
-    [button('Сразу','delivery instant'),button('Ежедневно','delivery daily')],
-    [enabled?button('Пауза','pause'):button('Включить','resume'),button('Меню','menu')]
+    [button('Instant','delivery instant'),button('Daily','delivery daily')],
+    [enabled?button('Pause','pause'):button('Enable','resume'),button('Menu','menu')]
   ));
 }
-const backToSearch = id => button('К настройкам поиска', `filter ${id}`);
-const regions = {eu:'Европа',bulgaria:'Bulgaria',worldwide:'Любая страна',eea:'ЕС/ЕЭЗ'};
+const backToSearch = id => button('Back to search settings', `filter ${id}`);
+const regions = {eu:'Europe',bulgaria:'Bulgaria',worldwide:'Worldwide',eea:'EU/EEA'};
 const workModes = {remote:'Remote',hybrid:'Hybrid',onsite:'On-site'};
+function toggleChoice(values,key) {
+  if(values.includes(key)) return values.filter(value=>value!==key);
+  if(key==='worldwide') return [key];
+  return [...values.filter(value=>value!=='worldwide'),key];
+}
 const labels = (values,options) => values.map(value=>options[value]).join(', ');
 
 function sourcePage(store,args,command,format) {
   const page=args?Number(args):1;
   const size=8;
   const sources=store.all('sources');
-  if(!Number.isSafeInteger(page)||page<1||page>Math.max(1,Math.ceil(sources.length/size))) throw Error('Такой страницы источников нет.');
+  if(!Number.isSafeInteger(page)||page<1||page>Math.max(1,Math.ceil(sources.length/size))) throw Error('Source page not found.');
   const rows=sources.slice((page-1)*size,page*size).map(format);
-  if(page*size<sources.length) rows.push(`Дальше: /${command} ${page+1}`);
-  if(page>1) rows.push(`Назад: /${command} ${page-1}`);
+  if(page*size<sources.length) rows.push(`Next: /${command} ${page+1}`);
+  if(page>1) rows.push(`Back: /${command} ${page-1}`);
   return rows.join('\n');
 }
 
@@ -144,19 +126,19 @@ function filterValue(search, field) {
   if(field==='enabled') return choiceFields.enabled.values[search.enabled?'on':'off'];
   if(field==='locations'&&search.regions?.length) return labels(search.regions,regions);
   if(field==='mode'&&search.modes?.length) return labels(search.modes,workModes);
-  if(field==='keywords'&&!search.keywords.length) return 'Без ограничения';
+  if(field==='keywords'&&!search.keywords.length) return 'No restrictions';
   if(field==='salary') {
-    return search.salaryMin ? `${search.salaryMin} ${search.salaryCurrency} / ${search.salaryPeriod} (${search.salaryKind})${search.salaryEquivalent?' · месяц/год':''}` : 'Без ограничения';
+    return search.salaryMin ? `${search.salaryMin} ${search.salaryCurrency} / ${search.salaryPeriod} (${search.salaryKind})${search.salaryEquivalent?' · month/year':''}` : 'No restrictions';
   }
   if(Object.hasOwn(choiceFields,field)) return choiceFields[field].values[search[field]??'any'];
-  return Array.isArray(search[field]) ? search[field].join(', ') || (field==='exclude'?'Нет':'Любые') : search[field];
+  return Array.isArray(search[field]) ? search[field].join(', ') || (field==='exclude'?'None':'Any') : search[field];
 }
 
 export function setField(s,field,value) {
-  if(['keywords','skills','exclude','locations','levels'].includes(field)) {const v=list(value==='-'?'':value);if(field==='keywords'&&!v.length&&s.role!=='qa')throw Error('Нужно хотя бы одно ключевое слово');s[field]=v;}
+  if(['keywords','skills','exclude','locations','levels'].includes(field)) {const v=list(value==='-'?'':value);if(field==='keywords'&&!v.length&&s.role!=='qa')throw Error('Enter at least one keyword');s[field]=v;}
   else if(field==='regions') {
     const values=list(value==='-'?'':value);
-    if(values.some(region=>!Object.hasOwn(regions,region))) throw Error('Регионы: eu (Европа), eea (ЕС/ЕЭЗ), bulgaria, worldwide или -');
+    if(values.some(region=>!Object.hasOwn(regions,region))) throw Error('Regions: eu (Europe), eea (EU/EEA), bulgaria, worldwide or -');
     s.regions=values;
     s.locations=[];
   }
@@ -164,14 +146,14 @@ export function setField(s,field,value) {
     const country=value.toUpperCase();
     if(value==='-') delete s.remoteFrom;
     else if(/^[A-Z]{2}$/.test(country)&&country!=='ZZ'&&new Intl.DisplayNames('en',{type:'region',fallback:'none'}).of(country)) s.remoteFrom=country;
-    else throw Error('Введите код страны из двух букв, например BG, или -');
+    else throw Error('Enter a two-letter country code such as BG, or -');
   }
-  else if(field==='name') {if(!value.trim()||value.length>80)throw Error('Название: 1–80 символов');s.name=value;}
+  else if(field==='name') {if(!value.trim()||value.length>80)throw Error('Name: 1–80 characters');s.name=value;}
   else if(field==='salary') {
     if(value==='off') s.salaryMin=0;
-    else {const [amount,currency,period,kind,equivalent,...extra]=value.split(/\s+/);if(extra.length||equivalent&&equivalent!=='equivalent'||!/^\d+(\.\d{1,2})?$/.test(amount)||!Number.isFinite(Number(amount))||!/^[A-Z]{3}$/.test(currency||'')||!['month','year','hour'].includes(period)||!['net','gross'].includes(kind))throw Error('Пример: /set 1 salary 2800 EUR month net [equivalent]; отключить: salary off');Object.assign(s,{salaryMin:Number(amount),salaryCurrency:currency,salaryPeriod:period,salaryKind:kind,salaryEquivalent:Boolean(equivalent)});}
+    else {const [amount,currency,period,kind,equivalent,...extra]=value.split(/\s+/);if(extra.length||equivalent&&equivalent!=='equivalent'||!/^\d+(\.\d{1,2})?$/.test(amount)||!Number.isFinite(Number(amount))||!/^[A-Z]{3}$/.test(currency||'')||!['month','year','hour'].includes(period)||!['net','gross'].includes(kind))throw Error('Example: /set 1 salary 2800 EUR month net [equivalent]; disable: salary off');Object.assign(s,{salaryMin:Number(amount),salaryCurrency:currency,salaryPeriod:period,salaryKind:kind,salaryEquivalent:Boolean(equivalent)});}
   } else {
-    if(!Object.hasOwn(choiceFields,field)||!Object.hasOwn(choiceFields[field].values,value)) throw Error('Неверное поле или значение. /help');
+    if(!Object.hasOwn(choiceFields,field)||!Object.hasOwn(choiceFields[field].values,value)) throw Error('Invalid field or value. /help');
     s[field]=field==='enabled'?value==='on':value;
   }
   if(field==='locations') delete s.regions;
@@ -190,7 +172,7 @@ export class Commands {
         action=dialogAction(session.state,action,msg.message_id);
       }
       const answer={callback_query_id:cb.id};
-      if(!action) answer.text='Эта кнопка устарела. Откройте /filters или /add.';
+      if(!action) answer.text='This button has expired. Use /filters or /add.';
       try {
         await this.tg.call('answerCallbackQuery',answer);
       } catch {
@@ -248,7 +230,7 @@ export class Commands {
   startScan(engine,userId) {
     engine.scan({manual:true})
       .then(result=>this.tg.send(userId,result))
-      .catch(()=>console.error('Ручная проверка не удалась'))
+      .catch(()=>console.error('Manual scan failed'))
       .finally(()=>engine.deliver().catch(()=>{}));
   }
 }
@@ -276,30 +258,27 @@ class Conversation {
     const rows=[];
     let prompt;
     if(step==='name') {
-      prompt='Дайте название вашему фильтру.';
-      if(search.name) prompt+=`\nТекущее название: ${search.name}. Отправьте новое или нажмите «Дальше».`;
-      rows.push([action('Отмена','cancel')]);
-      if(search.name) rows[0].push(action('Дальше','next'));
+      prompt='Name your search.';
+      if(search.name) prompt+=`\nCurrent name: ${search.name}. Enter a new one or choose Next.`;
+      rows.push([action('Cancel','cancel')]);
+      if(search.name) rows[0].push(action('Next','next'));
     } else {
       if(step==='keywords') {
-        prompt='Ключевые слова\nВведите ключевые слова или фразы через запятую. Вакансия должна содержать хотя бы одно из них.';
-        if(search.keywords.length) prompt+=`\nТекущий список: ${search.keywords.join(', ').slice(0,240)}`;
-        rows.push([action('Профиль QA и тестирования','qa')]);
+        prompt='Keywords\nEnter words or phrases separated by commas. A job must match at least one.';
+        if(search.keywords.length) prompt+=`\nCurrent keywords: ${search.keywords.join(', ').slice(0,240)}`;
+        rows.push([action('QA and testing','qa')]);
       } else {
         const location=step==='regions';
         const options=location?regions:workModes;
-        prompt=location?'Локация\nВыберите один или несколько регионов. «Любая страна» снимает ограничение по региону.':'Формат работы\nВыберите один или несколько форматов. Повторное нажатие снимает выбор.';
+        prompt=location?'Location\nSelect one or more regions. Worldwide clears regional restrictions.':'Work setup\nSelect one or more options. Tap again to deselect.';
         rows.push(Object.entries(options).map(([key,title])=>action(search[step].includes(key)?`✓ ${title}`:title,key)));
         if(step==='modes') {
-          const preview={...search,modes:search.modes.length===Object.keys(workModes).length?[]:search.modes};
-          const confirmed=this.store.catalog(preview,1,3);
-          const incomplete=this.store.catalog(preview,1,1,'','incomplete');
-          prompt+='\n\nПредпросмотр по текущему каталогу\n'+(confirmed.jobs.map(j=>j.title).join('\n')||'Подтверждённых совпадений пока нет.');
-          if(incomplete.jobs.length) prompt+='\nЕсть вакансии с неизвестным форматом или регионом.';
+          prompt+='\nNo selection means any work setup.';
+          rows.push([action('Preview jobs','preview')]);
         }
       }
-      rows.push([action('Отмена','cancel'),action('Назад','back'),action('Дальше','next')]);
-      if(step==='keywords') rows.push([action('Пропустить','skip')]);
+      rows.push([action('Cancel','cancel'),action('Back','back'),action(step==='modes'?'Save search':'Next','next')]);
+      if(step==='keywords') rows.push([action('Skip','skip')]);
     }
     const text=note?`${note}\n\n${prompt}`:prompt;
     const {markup,controls}=dialogKeyboard(keyboard(...rows));
@@ -324,9 +303,9 @@ class Conversation {
       if(step==='keywords') {
         setField(search,'keywords',text.trim());
         delete search.role;
-        return this.showDraft('Ключевые слова сохранены в черновике. Нажмите «Дальше».');
+        return this.showDraft('Keywords saved in draft. Choose Next.');
       }
-      return this.showDraft('Выберите значения кнопками ниже.');
+      return this.showDraft('Use the buttons below.');
     } catch(e) {
       return this.showDraft(e.message);
     }
@@ -337,7 +316,7 @@ class Conversation {
     if(!draft||draft.messageId!==messageId) return;
     if(action==='cancel') {
       this.session.clear();
-      return this.showFilters('Создание фильтра отменено.\n\n');
+      return this.showFilters('Search cancelled.\n\n');
     }
     const {step,search}=draft;
     if(action==='back') {
@@ -349,36 +328,50 @@ class Conversation {
       return this.showDraft();
     }
     if(step==='keywords'&&(action==='next'||action==='skip')) {
-      if(action==='next'&&!search.keywords.length&&!search.role) return this.showDraft('Введите ключевые слова или нажмите «Пропустить».');
+      if(action==='next'&&!search.keywords.length&&!search.role) return this.showDraft('Enter keywords or choose Skip.');
       if(action==='skip') {search.keywords=[];delete search.role;}
       draft.step='regions';
-      return this.showDraft(action==='skip'?'Шаг пропущен.':'');
+      return this.showDraft(action==='skip'?'Skipped.':'');
     }
     if(step==='keywords'&&action==='qa') {
       search.role='qa';search.keywords=[];
       draft.step='regions';
-      return this.showDraft('QA, Quality Assurance, Software Tester, Test Automation Engineer и SDET ищутся в названии.');
+      return this.showDraft('QA, Quality Assurance, Software Tester, Test Automation Engineer and SDET are matched in job titles.');
     }
     if(step==='regions'&&action==='next') {
       const worldwide=!search.regions.length||search.regions.includes('worldwide');
       if(worldwide) search.regions=['worldwide'];
       draft.step='modes';
-      return this.showDraft(worldwide?'Поиск будет идти по всем странам мира.':'');
+      return this.showDraft(worldwide?'Searching worldwide.':'');
     }
-    if(step==='modes'&&action==='next') {
-      if(this.store.all('searches').length>=20) return this.showDraft('Лимит: 20 поисков.');
+    if(step==='modes'&&action==='preview') {
+      const preview={...search,modes:search.modes.length===3?[]:search.modes};
+      const jobs=this.store.catalog(preview,1,3).jobs;
+      return this.showDraft('Catalog preview\n'+(jobs.map(j=>j.title).join('\n')||'No confirmed matches yet.'));
+    }
+    if(step==='modes'&&action==='next'&&!search.keywords.length&&!search.role) {
+      const {markup,controls}=dialogKeyboard(keyboard(
+        [button('Add keywords','draft narrow')],[button('Save anyway','draft approve')],
+        [button('Back','draft revise'),button('Cancel','draft cancel')]));
+      const message=this.replies.send('Broad search: no profession or keywords. You may receive many unrelated jobs.',markup);
+      draft.messageId=message.message_id;
+      this.session.save({draft,controls,controlsId:draft.messageId});
+      return;
+    }
+    if(step==='modes'&&action==='narrow') { draft.step='keywords'; return this.showDraft(); }
+    if(step==='modes'&&action==='revise') return this.showDraft();
+    if(step==='modes'&&(action==='next'||action==='approve')) {
+      if(this.store.all('searches').length>=20) return this.showDraft('Limit: 20 searches.');
       const allModes=!search.modes.length||search.modes.length===Object.keys(workModes).length;
       const saved={...search,modes:allModes?[]:search.modes};
       const id=this.session.finishDraft(saved);
-      const confirmation=allModes?'Фильтр создан. Выбраны все форматы работы: Remote, Hybrid, On-site.':'Фильтр создан.';
+      const confirmation=allModes?'Search created. All work setups selected: Remote, Hybrid, On-site.':'Search created.';
       return this.showFilter({...saved,id},confirmation+'\n\n');
     }
     const options={regions,modes:workModes}[step];
     if(options&&Object.hasOwn(options,action)) {
       const selected=search[step];
-      if(selected.includes(action)) search[step]=selected.filter(value=>value!==action);
-      else if(action==='worldwide') search[step]=['worldwide'];
-      else search[step]=[...selected.filter(value=>value!=='worldwide'),action];
+      search[step]=toggleChoice(selected,action);
       try {
         this.showDraft('',true);
       } catch(e) {
@@ -390,49 +383,76 @@ class Conversation {
 
   showFilters(confirmation='') {
     const searches=this.store.all('searches');
-    const prompt=searches.length?'Выберите поиск, чтобы настроить фильтры.':'Поисков пока нет. Добавьте первый поиск.';
+    const prompt=searches.length?'Choose a search to edit.':'No searches yet. Create your first search.';
     return this.showControls(confirmation+prompt,keyboard(
-      ...searches.map(s=>[button(`${s.id}. ${s.name.slice(0,40)}${s.enabled?'':' (выключен)'}`,`filter ${s.id}`)]),
-      [button('Добавить поиск','add'),button('Главное меню','menu')]
+      ...searches.map(s=>[button(`${s.id}. ${s.name.slice(0,40)}${s.enabled?'':' (disabled)'}`,`filter ${s.id}`)]),
+      [button('Create search','add'),button('Main menu','menu')]
     ));
   }
 
   showFilter(search, confirmation='') {
     const fields=[...Object.entries(textFields),...Object.entries(choiceFields)];
     const summary=fields.map(([field,{label}])=>{
-      const value=String(filterValue(search,field)??'Не задано');
+      const value=String(filterValue(search,field)??'Not set');
       return `${label}: ${value.length>240?value.slice(0,239)+'…':value}`;
     });
     const edit = field => button((textFields[field]||choiceFields[field]).label,`filter ${search.id} ${field}`);
-    return this.showControls(`${confirmation}Настройки поиска №${search.id}\n\n${summary.join('\n')}\n\nВыберите поле для изменения.`,keyboard(
+    return this.showControls(`${confirmation}Search settings #${search.id}\n\n${summary.join('\n')}\n\nChoose a field to edit.`,keyboard(
       [edit('keywords'),edit('exclude')],
       [edit('role'),edit('skills')],
-      [edit('locations'),edit('levels')],
+      [button('Regions',`filter ${search.id} regions`),edit('locations')],
+      [edit('levels')],
       [edit('remoteFrom'),edit('mobility')],
-      [button('Найти сейчас',`find ${search.id}`)],
+      [button('Find jobs now',`find ${search.id}`)],
       [edit('mode'),edit('salary')],
       [edit('scope'),edit('unknown')],
       [edit('name'),edit('enabled')],
-      [button('Удалить фильтр',`remove ${search.id}`)],
-      [button('К списку поисков','filters')]
+      [button('Delete search',`remove ${search.id}`)],
+      [button('All searches','filters')]
     ));
   }
 
-  editFilter(args) {
+  editChoices(search,field,selection) {
+    const location=field==='regions';
+    const options=location?regions:workModes;
+    const values=selection===undefined ? (location ? search.regions||[] :
+      search.modes?.length ? search.modes : search.mode!=='any'&&search.mode ? [search.mode] : []) :
+      selection.split(',').filter(Boolean);
+    const action=(operation,list)=>`filter ${search.id} ${field} ${operation}:${list.join(',')}`;
+    const explanation=location?'Saving regions replaces custom locations.':'No selection means all work setups.';
+    return this.showControls(`${location?'Regions':'Work setup'}\nChoose any combination. ${explanation}`,keyboard(
+      ...Object.entries(options).map(([key,title])=>[button((values.includes(key)?'✓ ':'')+title,action('pick',toggleChoice(values,key)))]),
+      [button('Save changes',action('save',values))],[backToSearch(search.id)]));
+  }
+
+  editFilter(args,cb) {
     const [id,field,value,...extra]=args.split(/\s+/);
     const search=this.store.get('searches',id);
     if(!search) return this.showFilters();
     if(!field) return this.showFilter(search);
+    if(field==='mode'||field==='regions') {
+      if(!value) return this.editChoices(search,field);
+      if(!cb||!value.includes(':')) throw Error('Use the selection buttons.');
+      const [op,selection]=value.split(':');
+      if(op==='pick') return this.editChoices(search,field,selection);
+      if(field==='regions') setField(search,'regions',selection||'-');
+      else {
+        const modes=selection.split(',').filter(Boolean);
+        search.mode=modes.length===1?modes[0]:'any';
+        search.modes=modes.length===3?[]:modes;
+      }
+      return this.saveFilter(search);
+    }
     const isText=Object.hasOwn(textFields,field);
     const isChoice=Object.hasOwn(choiceFields,field);
-    if(!isText&&!isChoice||extra.length) throw Error('Выберите поле в редакторе /filters.');
+    if(!isText&&!isChoice||extra.length) throw Error('Choose a field using /filters.');
     if(value) {
-      if(isText&&value!==textFields[field].clear) throw Error('Введите значение ответом на сообщение бота.');
+      if(isText&&value!==textFields[field].clear) throw Error('Reply to the bot with a value.');
       return this.saveFilter(setField(search,field,value));
     }
     if(isChoice) {
       const {label,values}=choiceFields[field];
-      return this.showControls(`${label}\nСейчас: ${filterValue(search,field)}`,keyboard(
+      return this.showControls(`${label}\nCurrent: ${filterValue(search,field)}`,keyboard(
         ...Object.entries(values).map(([key,title])=>[button(title,`filter ${id} ${field} ${key}`)]),
         [backToSearch(id)]
       ));
@@ -441,14 +461,14 @@ class Conversation {
     let controls,controlsId;
     if(clear) {
       const reset=dialogKeyboard(keyboard(
-        [button('Сбросить',`filter ${id} ${field} ${clear}`),backToSearch(id)]
+        [button('Clear',`filter ${id} ${field} ${clear}`),backToSearch(id)]
       ));
-      const message=this.replies.send('Можно сбросить значение или ввести новое ниже.',reset.markup);
+      const message=this.replies.send('Clear this field or enter a new value below.',reset.markup);
       controls=reset.controls;
       controlsId=message.message_id;
     }
-    const current=String(filterValue(search,field)??'Не задано').slice(0,500);
-    const prompt=this.replies.send(`${label}\nСейчас: ${current}\n\nОтветьте на это сообщение. Пример: ${example}\nОтмена: /cancel`,{
+    const current=String(filterValue(search,field)??'Not set').slice(0,500);
+    const prompt=this.replies.send(`${label}\nCurrent: ${current}\n\nReply to this message. Example: ${example}\nCancel: /cancel`,{
       force_reply:true,
       input_field_placeholder:example
     });
@@ -458,19 +478,19 @@ class Conversation {
   saveFilter(search) {
     this.store.put('searches',search.id,search);
     this.session.clear();
-    return this.showFilter(search,'Изменение сохранено.\n\n');
+    return this.showFilter(search,'Changes saved.\n\n');
   }
 
   handle(msg,cb,validation) {
     let text=msg.text;
     if(!text) return;
-    if(text.length>6500) return this.replies.send('Сообщение слишком длинное. Максимум 6500 символов.');
+    if(text.length>6500) return this.replies.send('Message too long. Maximum 6500 characters.');
     const reply=msg.reply_to_message?.message_id;
     const boardPrompt=this.session.state?.boardPrompt;
     if(boardPrompt) {
       if(!text.startsWith('/')) {
         if(reply!==boardPrompt || !/^https:\/\//i.test(text.trim())) {
-          return this.replies.send('Ответьте ссылкой на запрос бота или отправьте /cancel.');
+          return this.replies.send('Reply to the prompt with a link or send /cancel.');
         }
         text='/source '+text.trim();
       }
@@ -478,31 +498,31 @@ class Conversation {
     }
     if(this.draft&&!text.startsWith('/')) {
       if(reply && reply!==this.draft.messageId) {
-        return this.replies.send('Ответьте на последний вопрос мастера или отправьте /cancel.');
+        return this.replies.send('Reply to the latest question or send /cancel.');
       }
       return this.draftText(text);
     }
     if(this.filterInput&&!text.startsWith('/')) {
       const {id,field,messageId}=this.filterInput;
       if(!messageId||reply!==messageId) {
-        return this.replies.send('Ответьте на последнее сообщение с запросом значения или отправьте /cancel.');
+        return this.replies.send('Reply to the latest prompt or send /cancel.');
       }
       const search=this.store.get('searches',id);
       if(!search) {this.session.clear();return this.showFilters();}
       const value=text.trim();
       try {
-        if(!value) throw Error('Введите значение.');
+        if(!value) throw Error('Enter a value.');
         setField(search,field,value);
       }catch(e) {
-        return this.replies.send(`${e.message}\nОтветьте ещё раз на исходный запрос или отправьте /cancel.`);
+        return this.replies.send(`${e.message}\nReply to the original prompt again or send /cancel.`);
       }
       return this.saveFilter(search);
     }
     const m=text.match(/^\/(\w+)(?:@\w+)?(?:\s+([\s\S]*))?$/);
-    if(!m) return this.replies.send('Используйте /menu или /help.');
+    if(!m) return this.replies.send('Use /menu or /help.');
     let cmd=m[1].toLowerCase(), args=(m[2]||'').trim(),out='';
     if(!permitted(this.store.role,cmd,Boolean(cb))) {
-      return this.replies.send('Команда недоступна. Список доступных команд — /help.');
+      return this.replies.send('Command unavailable. Available commands — /help.');
     }
     const owner=this.store.role==='owner';
     try {
@@ -511,53 +531,62 @@ class Conversation {
       }
       if(cmd==='find'&&!args) {
         const searches=this.store.all('searches').filter(s=>s.enabled);
-        if(!searches.length) return this.showFilters('Включите или добавьте поиск.\n\n');
-        if(searches.length>1) return this.replies.send('Выберите поиск',keyboard(...searches.map(s=>[button(s.name,`find ${s.id}`)])));
+        if(!searches.length) return this.showFilters('Enable or create a search.\n\n');
+        if(searches.length>1) return this.replies.send('Choose a search',keyboard(...searches.map(s=>[button(s.name,`find ${s.id}`)])));
         args=String(searches[0].id);
       }
       if(cmd==='addcompany') {
-        const prompt=this.replies.send('Пришлите ссылку на доску Ashby, Greenhouse, Lever или SmartRecruiters в ответ на это сообщение.',{force_reply:true});
+        const prompt=this.replies.send('Reply with an Ashby, Greenhouse, Lever or SmartRecruiters board URL.',{force_reply:true});
         this.session.save({boardPrompt:prompt.message_id});
         return;
       }
       if(['start','menu'].includes(cmd)) return this.replies.send(
-        owner?'Job Scout · вакансии и отклики':memberIntro,owner?menu:memberMenu);
+        owner?'Job Scout · jobs and applications':memberIntro,owner?menu:memberMenu);
       if(cmd==='filters'||(cb&&cmd==='searches')) return this.showFilters();
-      if(cmd==='filter') return this.editFilter(args);
+      if(owner&&cb&&cmd==='filter'&&/^\d+ dropSource$/.test(args)) {
+        this.session.clear();
+        this.store.remove('sources',Number(args.split(' ')[0]));
+        return this.replies.send('Source removed. /sources');
+      }
+      if(cmd==='filter') return this.editFilter(args,cb);
       if(cmd==='draft'&&cb) return this.draftAction(args,msg.message_id);
       if(['allow','revoke','users'].includes(cmd)) out=manageAccess(this.store,cmd,args);
       else if(cmd==='help') out=owner?help:memberHelp;
       else if(cmd==='cancel'){
         if(this.draft) {
           this.session.clear();
-          return this.showFilters('Создание фильтра отменено.\n\n');
+          return this.showFilters('Search cancelled.\n\n');
         }
         const search=this.filterInput&&this.store.get('searches',this.filterInput.id);
         this.session.clear();
-        if(search) return this.showFilter(search,'Ввод отменён.\n\n');
-        out='Ввод отменён.';
+        if(search) return this.showFilter(search,'Input cancelled.\n\n');
+        out='Input cancelled.';
       }
-      else if(cmd==='searches') out=this.store.all('searches').map(s=>`${s.id}. ${s.name} [${s.enabled?'on':'off'}]\nКлючи: ${s.keywords.join(', ')}\nИсключить: ${s.exclude.join(', ')||'—'}\nЛокации: ${filterValue(s,'locations')}; уровни: ${s.levels.join(', ')||'любые'}\nФормат: ${filterValue(s,'mode')}; поле: ${s.scope}; неизвестные: ${s.unknown}\nЗарплата: ${s.salaryMin?`${s.salaryMin} ${s.salaryCurrency} ${s.salaryPeriod} ${s.salaryKind}`:'любой размер'}`).join('\n\n')||'Нет поисков. /add Название | ключи';
+      else if(cmd==='searches') out=this.store.all('searches').map(s=>`${s.id}. ${s.name} [${s.enabled?'on':'off'}]\nKeywords: ${s.keywords.join(', ')}\nExclude: ${s.exclude.join(', ')||'—'}\nLocations: ${filterValue(s,'locations')}; seniority: ${s.levels.join(', ')||'any'}\nFormat: ${filterValue(s,'mode')}; field: ${s.scope}; unknown: ${s.unknown}\nSalary: ${s.salaryMin?`${s.salaryMin} ${s.salaryCurrency} ${s.salaryPeriod} ${s.salaryKind}`:'any amount'}`).join('\n\n')||'No searches. /add Name | keywords';
       else if(cmd==='add') {
         if(!args) {
-          if(this.store.all('searches').length>=20) throw Error('Лимит: 20 поисков');
+          if(this.store.all('searches').length>=20) throw Error('Limit: 20 searches');
           const draft={step:'name',search:{...defaultSearch,name:'',keywords:[],regions:[],modes:[]}};
           return this.showDraft('',false,draft);
         }
-        else {const [name,words,...extra]=args.split('|').map(x=>x.trim());if(extra.length||!name||name.length>80||!list(words||'').length)throw Error('Формат: /add QA Sofia | QA Engineer, Manual QA');if(this.store.all('searches').length>=20)throw Error('Лимит: 20 поисков');const id=this.store.add('searches',{...defaultSearch,name,keywords:list(words)});out=`Создан поиск ${id}. Фильтры: /set ${id} locations Sofia, София\nОн действует на впервые обнаруженные вакансии. Старые: /preview ${id}`;}
+        else {const [name,words,...extra]=args.split('|').map(x=>x.trim());if(extra.length||!name||name.length>80||!list(words||'').length)throw Error('Format: /add QA Sofia | QA Engineer, Manual QA');if(this.store.all('searches').length>=20)throw Error('Limit: 20 searches');const id=this.store.add('searches',{...defaultSearch,name,keywords:list(words)});out=`Created search ${id}. Searches: /set ${id} locations Sofia, London\nApplies to new jobs. See existing jobs with: /preview ${id}`;}
       } else if(cmd==='set') {
-        const match=args.match(/^(\d+)\s+(\w+)\s+([\s\S]+)$/);if(!match)throw Error('Формат: /set ID поле значение');const [,id,field,value]=match,s=this.store.get('searches',id);if(!s)throw Error('Поиск не найден');this.store.put('searches',id,setField(s,field,value.trim()));out='Фильтр сохранён. /searches';
+        const match=args.match(/^(\d+)\s+(\w+)\s+([\s\S]+)$/);if(!match)throw Error('Format: /set ID field value');const [,id,field,value]=match,s=this.store.get('searches',id);if(!s)throw Error('Search not found');this.store.put('searches',id,setField(s,field,value.trim()));out='Search saved. /searches';
       } else if(cmd==='remove') {
-        const search=this.store.get('searches',args);
-        if(!search) throw Error('Поиск не найден');
+        const [id,confirm]=args.split(/\s+/);
+        const search=this.store.get('searches',id);
+        if(!search) throw Error('Search not found');
+        if(!cb||confirm!=='confirm') return this.showControls(
+          `Delete “${search.name}”? Saved jobs and applications will stay in your lists.`,
+          keyboard([button('Confirm deletion',`remove ${search.id} confirm`)],[button('Cancel',`filter ${search.id}`)]));
         this.store.remove('searches',search.id);
-        out='Поиск удалён.';
+        out='Search deleted.';
         if(cb) return this.showFilters(out+'\n\n');
       }
       else if(cmd==='sources') out=sourcePage(this.store,args,cmd,s=>{
         const url=careerSite(s);
-        return `${s.id}. ${s.name} (${s.type}) — ${s.enabled?'on':'off'}${s.private?' · личный':''}${s.boardScope?' · '+s.boardScope:''}${url?'\n'+url.slice(0,200):''}`;
-      })+'\n\nДобавить: /source email, /source greenhouse board_token, /source lever company_slug, /source ashby company_slug, /source adzuna gb QA Engineer\nDEV.BG: /source enable 1\nHTML: /help';
+        return `${s.id}. ${s.name} (${s.type}) — ${s.enabled?'on':'off'}${s.private?' · private':''}${s.boardScope?' · '+s.boardScope:''}${url?'\n'+url.slice(0,200):''}`;
+      })+'\n\nAdd: /source email, /source greenhouse board_token, /source lever company_slug, /source ashby company_slug, /source adzuna gb QA Engineer\nDEV.BG: /source enable 1\nHTML: /help';
       else if(cmd==='source') {
         let [type,arg,region,...rest]=args.split(/\s+/);
         const byUrl=/^https:\/\//i.test(args);
@@ -566,67 +595,73 @@ class Conversation {
           type=board.type;arg=board.board;region=board.region==='eu'?'eu':undefined;rest=[];
         }
         if(['enable','disable','remove'].includes(type)) {
-          const s=this.store.get('sources',arg);if(!s||region)throw Error('Укажите существующий ID источника');
-          if(type==='remove')this.store.remove('sources',arg);else this.store.put('sources',arg,{...s,enabled:type==='enable'});
-          out='Источник обновлён. /sources';
+          const s=this.store.get('sources',arg);if(!s||region)throw Error('Enter a valid source ID');
+          if(type==='remove') return this.showControls(`Remove source “${s.name}”? This may retire jobs.`,
+            keyboard([button('Confirm removal',`filter ${s.id} dropSource`)],[button('Cancel','menu')]));
+          else this.store.put('sources',arg,{...s,enabled:type==='enable'});
+          out='Source updated. /sources';
         } else {
           let s={type,enabled:true,failures:0,nextTry:0};
-          if(type==='devbg'||type==='email') {if(arg)throw Error('Эта команда без аргументов');if(this.store.all('sources').some(x=>x.type===type))throw Error('Источник уже есть. Включите через /source enable ID');s.name=type==='email'?'Email alerts':'DEV.BG QA';}
-          else if(Object.hasOwn(boards,type)) {if(!validBoard(arg)||rest.length||region&&!(type==='lever'&&region==='eu'))throw Error('Нужен board token / company slug, необязательно eu для Lever');Object.assign(s,{board:arg,region:region||'global',name:`${type}: ${arg}`});}
+          if(type==='devbg'||type==='email') {if(arg)throw Error('This command takes no arguments');if(this.store.all('sources').some(x=>x.type===type))throw Error('Source already exists. Enable with /source enable ID');s.name=type==='email'?'Email alerts':'DEV.BG QA';}
+          else if(Object.hasOwn(boards,type)) {if(!validBoard(arg)||rest.length||region&&!(type==='lever'&&region==='eu'))throw Error('Expected board token / company slug, optional eu for Lever');Object.assign(s,{board:arg,region:region||'global',name:`${type}: ${arg}`});}
           else if(type==='pages') {
             const source=this.store.get('sources',arg),pages=Number(region);
-            if(source?.type!=='adzuna'||rest.length||!Number.isInteger(pages)||pages<1||pages>5) throw Error('/source pages ID 1–5 для Adzuna');
+            if(source?.type!=='adzuna'||rest.length||!Number.isInteger(pages)||pages<1||pages>5) throw Error('/source pages ID 1–5 for Adzuna');
             this.store.put('sources',source.id,{...source,pages,cursor:null});
-            return this.replies.send(`Adzuna: до ${pages} страниц за проверку.`);
+            return this.replies.send(`Adzuna: up to ${pages} pages per scan.`);
           }
           else if(type==='adzuna') {
             const query=[region,...rest].join(' ').trim();
-            if(!/^[a-z]{2}$/.test(arg||'')||!query||query.length>120) throw Error('Формат: /source adzuna gb QA Engineer');
+            if(!/^[a-z]{2}$/.test(arg||'')||!query||query.length>120) throw Error('Format: /source adzuna gb QA Engineer');
             Object.assign(s,{market:arg,query,name:`Adzuna ${arg.toUpperCase()}: ${query}`});
           }
-          else if(type==='html') {const [name,url,selector,...extra]=args.slice(4).split('|').map(x=>x.trim());if(extra.length||!name||!url||!selector||selector.length>200)throw Error('Формат: /source html Название | https://host/path | a.job-link');checkUrl(url);Object.assign(s,{name,url,selector});}
-          else throw Error('Типы: devbg, email, greenhouse, lever, ashby, smartrecruiters, adzuna, html');
-          if(this.store.all('sources').filter(source=>!source.catalog).length>=100)throw Error('Лимит: 100 пользовательских источников');
-          if(this.store.all('sources').some(x=>sameSource(x,s)))throw Error('Такой источник уже добавлен');
+          else if(type==='html') {const [name,url,selector,...extra]=args.slice(4).split('|').map(x=>x.trim());if(extra.length||!name||!url||!selector||selector.length>200)throw Error('Format: /source html Name | https://host/path | a.job-link');checkUrl(url);Object.assign(s,{name,url,selector});}
+          else throw Error('Types: devbg, email, greenhouse, lever, ashby, smartrecruiters, adzuna, html');
+          if(this.store.all('sources').filter(source=>!source.catalog).length>=100)throw Error('Limit: 100 custom sources');
+          if(this.store.all('sources').some(x=>sameSource(x,s)))throw Error('Source already added');
           if(byUrl && !validation) return {board:s};
           if(validation?.error) throw validation.error;
           const result=validation?.result;
           const id=result ? this.store.importBoard(s,result) : this.store.add('sources',s);
-          out=`Источник ${id} добавлен.`+(result?' Каталог обновлён.':' Проверка: /scan');
+          out=`Source ${id} added.`+(result?' Catalog updated.':' Scan: /scan');
           if(result) {
             const searches=this.store.all('searches');
-            out+=`\nДоступно вакансий: ${result.jobs.length}. Совпадений: ${result.jobs.filter(j=>searches.some(filter=>matches(j,filter))).length}.`;
+            out+=`\nAvailable jobs: ${result.jobs.length}. Matches: ${result.jobs.filter(j=>searches.some(filter=>matches(j,filter))).length}.`;
           }
         }
-      } else if(cmd==='interval') {const n=Number(args);if(!Number.isInteger(n)||n<30||n>1440)throw Error('Интервал: целое число от 30 до 1440 минут');this.store.patchBot({interval:n,nextScan:Date.now()+n*60000});out=`Интервал: ${n} минут.`;}
-      else if(cmd==='quiet') {if(args!=='off'&&!/^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/.test(args))throw Error('Формат: /quiet 22:00-08:00 или /quiet off');if(args!=='off'&&args.slice(0,5)===args.slice(6))throw Error('Начало и конец должны отличаться');this.store.patch({quiet:args});out='Тихие часы сохранены. Проверки продолжаются, уведомления ждут в очереди.';}
-      else if(cmd==='timezone') {try{new Intl.DateTimeFormat('en',{timeZone:args}).format();}catch{throw Error('Нужен IANA timezone, например Europe/Sofia');}this.store.patch({timezone:args});out='Часовой пояс сохранён.';}
+      } else if(cmd==='interval') {const n=Number(args);if(!Number.isInteger(n)||n<30||n>1440)throw Error('Interval must be an integer from 30 to 1440 minutes');this.store.patchBot({interval:n,nextScan:Date.now()+n*60000});out=`Interval: ${n} minutes.`;}
+      else if(cmd==='quiet') {if(args!=='off'&&!/^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/.test(args))throw Error('Format: /quiet 22:00-08:00 or /quiet off');if(args!=='off'&&args.slice(0,5)===args.slice(6))throw Error('Start and end times must differ');this.store.patch({quiet:args});out='Quiet hours saved. Scans continue and alerts wait in your queue.';}
+      else if(cmd==='timezone') {try{new Intl.DateTimeFormat('en',{timeZone:args}).format();}catch{throw Error('Enter an IANA time zone, for example Europe/Sofia');}this.store.patch({timezone:args});out='Time zone saved.';}
       else if(cmd==='notifications') return notificationPanel(this.store,this.replies);
       else if(cmd==='delivery') {
-        if(!['instant','daily'].includes(args)) throw Error('/delivery instant или /delivery daily');
+        if(!['instant','daily'].includes(args)) throw Error('/delivery instant or /delivery daily');
+        if(this.store.config().paused) {
+          this.store.patch({deliveryMode:args});
+          return this.replies.send('Frequency saved. Alerts remain paused.',keyboard([button('Resume','resume'),button('Notifications','notifications')]));
+        }
         const seeded=this.store.configureDelivery({deliveryMode:args});
-        out=args==='daily'?'Ежедневная подборка включена. Доставка с 09:00 по вашему времени.':'Уведомления о вакансиях отправляются по мере поступления.';
-        if(seeded) out+=` В очередь добавлено: ${seeded}.`;
+        out=args==='daily'?'Daily digest enabled. Delivery starts at 09:00 local time.':'Instant alerts enabled.';
+        if(seeded) out+=` Jobs added to queue: ${seeded}.`;
       }
       else if(['pause','resume','toggle'].includes(cmd)) {
         const paused=cmd==='toggle' ? this.store.deliveryEnabled && !this.store.config().paused : cmd==='pause';
         if(paused) {
           this.store.patch({paused:true});
-          out='Ваши уведомления приостановлены. Для возобновления — /resume.';
+          out='Alerts paused. To resume use /resume.';
         } else {
           const seeded=this.store.configureDelivery({});
-          out='Ваши уведомления включены.'+(seeded?` В очередь добавлено: ${seeded}.`:'');
+          out='Alerts enabled.'+(seeded?` Jobs added to queue: ${seeded}.`:'');
         }
       }
-      else if(cmd==='profile') {if(!args||args.length>6000)throw Error('После /profile отправьте описание опыта (до 6000 символов), без телефона и адреса');this.store.patch({profile:args==='clear'?'':args});out='Профиль сохранён локально. /ai on включает оценку через Ollama.';}
-      else if(cmd==='ai') {if(!['on','off'].includes(args))throw Error('/ai on или /ai off');this.store.patch({ai:args==='on'});out='ИИ '+args+'. Требуется Ollama на компьютере/сервере бота; /profile для опыта.';}
+      else if(cmd==='profile') {if(!args||args.length>6000)throw Error('After /profile describe your experience (up to 6000 characters), without your phone number or address');this.store.patch({profile:args==='clear'?'':args});out='Profile saved locally. /ai on enables scoring via Ollama.';}
+      else if(cmd==='ai') {if(!['on','off'].includes(args))throw Error('/ai on or /ai off');this.store.patch({ai:args==='on'});out='AI '+args+'. Requires Ollama on the machine/server running the bot; /profile for experience.';}
       else if(cmd==='version') out=`Job Scout ${build.version}`;
       else if(['find','preview','incomplete'].includes(cmd)) {
         const [id,...parts]=args.split(/\s+/);
         const search=this.store.get('searches',id);
-        if(!search) throw Error('Поиск не найден. Формат: /find ID [страница] [слова]');
+        if(!search) throw Error('Search not found. Format: /find ID [page] [words]');
         const page=/^\d+$/.test(parts[0])?Number(parts.shift()):1;
-        if(!Number.isSafeInteger(page)||page<1||page>10000) throw Error('Номер страницы: от 1 до 10000');
+        if(!Number.isSafeInteger(page)||page<1||page>10000) throw Error('Page number from 1 to 10000');
         const query=parts.join(' ');
         const partial=cmd==='incomplete',route=partial?'incomplete':'find';
         const {jobs,hasMore}=this.store.catalog(search,page,5,query,partial?'incomplete':'match');
@@ -640,77 +675,79 @@ class Conversation {
         const rows=[];
         for(const [index,job] of jobs.entries()) rows.push([button(`${index+1}. ${job.title.slice(0,44)}`,`job show ${job.id} ${id}`)]);
         const nav=(label,target)=>button(label,`${route} ${id} ${target}${query?' '+query:''}`);
-        const navigation=[...(page>1?[nav('Назад',page-1)]:[]),...(hasMore&&page<10000?[nav('Дальше',page+1)]:[])];
+        const navigation=[...(page>1?[nav('Back',page-1)]:[]),...(hasMore&&page<10000?[nav('Next',page+1)]:[])];
         if(navigation.length&&navigation.every(item=>Buffer.byteLength(item.callback_data)<=64)) rows.push(navigation);
         const toggle=`${partial?'find':'incomplete'} ${id} 1${query?' '+query:''}`;
-        if(Buffer.byteLength(toggle)<=64) rows.push([button(partial?'К совпадениям':'С неполными данными',toggle)]);
-        const next=hasMore&&page<10000?`\n\nДальше: /${route} ${id} ${page+1}${query?' '+query:''}`:'';
+        if(Buffer.byteLength(toggle)<=64) rows.push([button(partial?'Confirmed matches':'Missing details',toggle)]);
+        const next=hasMore&&page<10000?`\n\nNext: /${route} ${id} ${page+1}${query?' '+query:''}`:'';
         const last=owner && Math.max(0,...this.store.all('sources').filter(s=>s.enabled).map(s=>s.lastSuccess||0));
-        const checked=last?'\nПоследнее обновление источника: '+new Intl.DateTimeFormat('ru',{dateStyle:'short',timeStyle:'short',timeZone:this.store.config().timezone}).format(last):'';
-        return this.replies.send(`${search.name}${partial?' · неполные данные':''} · страница ${page}${checked}\n\n${lines.join('\n\n')||'Совпадений на этой странице нет.'}${next}`,keyboard(...rows));
+        const checked=last?'\nLast source update: '+new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'short',timeZone:this.store.config().timezone}).format(last):'';
+        return this.replies.send(`${search.name}${partial?' · missing details':''} · page ${page}${checked}\n\n${lines.join('\n\n')||'No matches on this page.'}${next}`,keyboard(...rows));
       }
       else if(cmd==='job'&&cb) {
         const [state,id,searchId]=args.split(' ');
         if(state==='show') {
           const job=this.store.getJob(id);
-          if(!job) throw Error('Вакансия не найдена');
+          if(!job) throw Error('Job not found');
           const search=searchId&&this.store.get('searches',searchId);
           const why=search?evaluate(job,{...search,enabled:true}):null;
           const currentMatch=why&&why.kind!=='excluded';
-          return this.replies.send(jobMessage(job,currentMatch?[search.name]:[],why&&!currentMatch?'Условия фильтра изменились.':why?.reasons.join(' · ')),jobActions(job));
+          return this.replies.send(jobMessage(job,currentMatch?[search.name]:[],why&&!currentMatch?'Search settings have changed.':why?.reasons.join(' · ')),jobActions(job));
         }
-        const labels={saved:'Вакансия сохранена. /saved',applied:'Отклик отмечен. /applied',hidden:'Вакансия скрыта из поиска.',unhide:'Вакансия восстановлена.'};
-        if(!Object.hasOwn(labels,state)||!this.store.setJobAction(id,state)) throw Error('Вакансия не найдена');
+        const labels={unsave:'Removed from saved jobs.',unapply:'Application mark removed.',saved:'Job saved. /saved',applied:'Application recorded. /applied',hidden:'Job hidden from search.',unhide:'Job restored.'};
+        if(!Object.hasOwn(labels,state)||!this.store.setJobAction(id,state)) throw Error('Job not found');
         out=labels[state];
+        if(state==='saved'||state==='applied') return this.replies.send(out,keyboard(
+          [button('Undo',`job ${state==='saved'?'unsave':'unapply'} ${id}`)]));
         if(state==='hidden') return this.replies.send(out,keyboard(
-          [button('Другая роль',`feedback role ${id}`),button('Страна',`feedback country ${id}`),button('Формат',`feedback mode ${id}`)],
-          [button('Отменить скрытие',`job unhide ${id}`)]));
+          [button('Different role',`feedback role ${id}`),button('Country',`feedback country ${id}`),button('Format',`feedback mode ${id}`)],
+          [button('Undo hide',`job unhide ${id}`)]));
       }
       else if(cmd==='feedback'&&cb) {
         const [reason,id]=args.split(' ');
-        if(!this.store.hideReason(id,reason)) throw Error('Эта вакансия уже восстановлена.');
-        return this.replies.send('Причина сохранена.',keyboard([button('Отменить скрытие',`job unhide ${id}`)]));
+        if(!this.store.hideReason(id,reason)) throw Error('This job has already been restored.');
+        return this.replies.send('Reason saved.',keyboard([button('Undo hide',`job unhide ${id}`)]));
       }
       else if(['saved','applied'].includes(cmd)) {
         const page=Number(args||1);
-        if(!Number.isSafeInteger(page)||page<1||page>10000) throw Error('Введите номер страницы от 1 до 10000.');
+        if(!Number.isSafeInteger(page)||page<1||page>10000) throw Error('Enter a page number from 1 to 10000.');
         const jobs=this.store.trackedJobs(cmd,page,5);
         const rows=jobs.map(job=>[button(job.title.slice(0,50),`job show ${job.id}`)]);
-        if(page>1) rows.push([button('Назад',`${cmd} ${page-1}`)]);
-        if(jobs.length===5&&this.store.trackedJobs(cmd,page+1,5).length) rows.push([button('Дальше',`${cmd} ${page+1}`)]);
-        return this.replies.send(jobs.map(job=>`${job.title}${job.active===false?' (закрыта)':''}\n${job.applyUrl||job.url}`).join('\n\n')||'Список пока пуст.',rows.length?keyboard(...rows):undefined);
+        if(page>1) rows.push([button('Back',`${cmd} ${page-1}`)]);
+        if(jobs.length===5&&this.store.trackedJobs(cmd,page+1,5).length) rows.push([button('Next',`${cmd} ${page+1}`)]);
+        return this.replies.send(jobs.map(job=>`${job.title}${job.active===false?' (closed)':''}\n${job.applyUrl||job.url}`).join('\n\n')||'Nothing here yet.',rows.length?keyboard(...rows):undefined);
       }
       else if(cmd==='metrics') {
         out=metricsReport(this.store.metrics.snapshot(),this.store.queueSnapshot(this.botId,this.updateId));
       }
       else if(cmd==='status') {
         const c=this.store.config(), stat=this.store.stats();
-        out=`Job Scout ${build.version}\nПауза: ${c.paused}; проверка: ${this.engine.busy?'идёт':'ожидает'}\nИнтервал: ${this.store.botConfig().interval} мин; пояс: ${c.timezone}\nТихие часы: ${c.quiet}; ИИ: ${c.ai}\nВ базе: ${stat.jobs}; в очереди: ${stat.pending}\n`;
+        out=`Job Scout ${build.version}\nPause: ${c.paused}; scan: ${this.engine.busy?'running':'idle'}\nInterval: ${this.store.botConfig().interval} min · time zone: ${c.timezone}\nQuiet hours: ${c.quiet}; AI: ${c.ai}\nJobs: ${stat.jobs}; queued: ${stat.pending}\n`;
         const {used,limit}=this.store.usage();
-        out+=`Вызовы ИИ за сутки: ${used}/${limit}. Сброс в 00:00 UTC.\n`;
-        if(this.engine.delivery?.ai?.retryAt>Date.now()) out+='ИИ временно недоступен. Вакансии приходят без оценки.\n';
+        out+=`Daily AI requests: ${used}/${limit}. Resets at 00:00 UTC.\n`;
+        if(this.engine.delivery?.ai?.retryAt>Date.now()) out+='AI temporarily unavailable. Jobs are delivered without scores.\n';
         if(this.botId) {
           const counts=this.store.updates.counts(this.botId);
-          out+=`Журнал команд • ошибок: ${counts.failed||0}, неподтверждённых ответов: ${counts.uncertain||0}\n`;
+          out+=`Command log • errors: ${counts.failed||0}, unconfirmed replies: ${counts.uncertain||0}\n`;
         }
-        out+=sourcePage(this.store,args,cmd,s=>`\n${s.id}. ${s.name} [${s.enabled?'on':'off'}]\nПоследний успех: ${s.lastSuccess?new Date(s.lastSuccess).toISOString():'ещё не было'}; вакансий: ${s.lastCount??'—'}; новых: ${s.lastAdded??'—'}; в очередь: ${s.lastQueued??'—'}${s.error?'\nОшибка: '+s.error:''}${s.nextTry>Date.now()?'\nПовтор не раньше: '+new Date(s.nextTry).toISOString():''}${s.warning?'\nПредупреждение: '+s.warning:''}`);
+        out+=sourcePage(this.store,args,cmd,s=>`\n${s.id}. ${s.name} [${s.enabled?'on':'off'}]\nLast success: ${s.lastSuccess?new Date(s.lastSuccess).toISOString():'never'}; jobs: ${s.lastCount??'—'}; new: ${s.lastAdded??'—'}; queued: ${s.lastQueued??'—'}${s.error?'\nError: '+s.error:''}${s.nextTry>Date.now()?'\nNext retry after: '+new Date(s.nextTry).toISOString():''}${s.warning?'\nWarning: '+s.warning:''}`);
       } else if(cmd==='coverage') {
         out=sourcePage(this.store,args,cmd,s=>{
           const week=this.store.week(s.id);
           const queries=Object.values(s.cursor?.queries||{});
-          const progress=queries.length ? ` · запросов завершено в последнем успешном обходе: ${queries.filter(q=>q.finished).length}/${queries.length}` : '';
-          return `${s.name} · обходов: ${week.scans}, ошибок: ${week.errors}, новых: ${week.added}, в очередь: ${week.queued}, без формата: ${week.missing}/${week.received}${progress}`;
+          const progress=queries.length ? ` · queries completed in the last successful scan: ${queries.filter(q=>q.finished).length}/${queries.length}` : '';
+          return `${s.name} · scans: ${week.scans}, errors: ${week.errors}, new: ${week.added}, queued: ${week.queued}, missing work setup: ${week.missing}/${week.received}${progress}`;
         });
       } else if(cmd==='scan') {
-        if(this.engine.busy) out='Поиск уже в процессе, ожидайте результат';
-        else if(!this.engine.hasActiveSearches({manual:true})) out='Нет активных фильтров. Добавьте или включите поиск.';
-        else if(this.store.botConfig().manualAfter>Date.now()) out='Повторная ручная проверка доступна через минуту после запуска предыдущей.';
+        if(this.engine.busy) out='Scan already in progress. Please wait';
+        else if(!this.engine.hasActiveSearches({manual:true})) out='No active searches. Create or enable one.';
+        else if(this.store.botConfig().manualAfter>Date.now()) out='Wait one minute between manual scans.';
         else {
           this.replies.scan=true;
-          this.replies.send('Запускаю проверку. Результат будет отдельным сообщением.');
+          this.replies.send('Starting scan. Results will follow in a separate message.');
           return;
         }
-      } else out='Неизвестная команда. /help';
+      } else out='Unknown command. /help';
     } catch(e) {
       // Storage failures must roll back the command and its reply together.
       if(this.botId && e.code?.startsWith('ERR_SQLITE')) throw e;

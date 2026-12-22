@@ -40,7 +40,7 @@ export class HostLimits {
 
   check(host) {
     const retryAt=this.blocked.get(host);
-    if(retryAt>Date.now()) throw Object.assign(Error('HTTP 429: ожидание повторной попытки'),{retryAt});
+    if(retryAt>Date.now()) throw Object.assign(Error('HTTP 429: waiting to retry'),{retryAt});
   }
 
   // Retry-After can be a number of seconds or an HTTP date.

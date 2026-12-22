@@ -11,7 +11,7 @@ export const defaultSearch = {
 };
 export function canonicalUrl(raw) {
   const u = new URL(raw);
-  if (u.protocol !== 'https:' || u.username || u.password) throw Error('Требуется публичная HTTPS-ссылка');
+  if (u.protocol !== 'https:' || u.username || u.password) throw Error('Expected a public HTTPS-link');
   if (!(u.hostname==='telegram.org' && u.pathname==='/jobs' && /^#[a-z0-9-]+$/.test(u.hash))) u.hash = '';
   if (/(^|\.)linkedin\.com$/.test(u.hostname)) {
     const id = u.pathname.match(/\/jobs\/view\/(?:.*-)?(\d+)\/?$/)?.[1];
@@ -110,14 +110,14 @@ export function evaluate(job, s) {
   if (s.role==='qa') {
     const role = qaTitles.find(term=>contains(title,term));
     if (!role) return rejected;
-    reasons.push(`${role} в названии`);
+    reasons.push(`${role} in title`);
   }
-  if (keyword) reasons.push(`${keyword} в ${titleHit?'названии':'описании'}`);
+  if (keyword) reasons.push(`${keyword} in ${titleHit?'title':'description'}`);
   const unknownOk = s.unknown === 'allow';
   if (s.remoteFrom) {
     const eligible=remoteEligibility(job,s.remoteFrom);
     if (eligible===false || (eligible===null&&!unknownOk)) return rejected;
-    reasons.push(eligible?`удалённо из ${s.remoteFrom}`:`доступность из ${s.remoteFrom} неизвестна`);
+    reasons.push(eligible?`remote from ${s.remoteFrom}`:`eligibility from ${s.remoteFrom} unknown`);
   }
   if (s.mobility && s.mobility !== 'any') {
     const support=mobilitySupport(job.description)[s.mobility];
@@ -126,13 +126,13 @@ export function evaluate(job, s) {
   if (s.regions?.length && !s.regions.includes('worldwide') && !matchesRegion(job,s.regions)) {
     const location=norm(job.location);
     if(job.countries?.length||(location&&!['remote','fully remote','worldwide','remote - global','global'].includes(location))) return rejected;
-    missing.push('регион не указан');
+    missing.push('location missing');
   }
   if (s.locations.length && !(job.location ? any(job.location, s.locations) : unknownOk)) return rejected;
   if (s.levels.length && !(job.level ? any(job.level, s.levels) : unknownOk)) return rejected;
   const modes=s.modes?.length?s.modes:s.mode&&s.mode!=='any'?[s.mode]:[];
   if(modes.length) {
-    if(!job.mode||job.mode==='unknown') missing.push('формат работы не указан');
+    if(!job.mode||job.mode==='unknown') missing.push('work setup missing');
     else if(!modes.includes(job.mode)) return rejected;
     else reasons.push(job.mode);
   }
@@ -161,7 +161,7 @@ export function quietNow(config, now = new Date()) {
 }
 export function normalizeJob(j) {
   const title = String(j.title || '').replace(/\s+/g,' ').trim().slice(0,250);
-  if (title.length < 2) throw Error('Пустое название вакансии');
+  if (title.length < 2) throw Error('Missing job title');
   const url = canonicalUrl(j.url);
   let applyUrl;
   if(j.applyUrl) {

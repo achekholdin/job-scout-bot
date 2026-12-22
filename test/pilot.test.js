@@ -48,7 +48,7 @@ test('ten independent queues keep moving when Ollama never responds, even if fet
     const messages=sent.filter(m=>m.to===user.userId);
     assert.equal(messages.length,10);
     assert.equal(user.stats().pending,0);
-    assert.ok(messages.every(m=>m.text.includes('ИИ временно')===(user.role==='owner')));
+    assert.ok(messages.every(m=>m.text.includes('AI temporarily')===(user.role==='owner')));
   }
 });
 
@@ -83,7 +83,7 @@ test('one AI call per identical input, successful cache hits cost nothing and re
   assert.equal(calls[0].redirect,'error');
   await assess(job(1),{...config,profile:'changed'});
   assert.equal(calls.length,2);
-  assert.match(await assess(job(2)),/лимит/);
+  assert.match(await assess(job(2)),/limit/);
   assert.equal(await assess(job(1)),responses[0]);
   assert.deepEqual(store.usage(),{used:2,limit:2});
   store.allow('77');
@@ -97,9 +97,9 @@ test('malformed model responses start a cooldown and a healthy model recovers af
   const ai=new AssessmentService({fetcher:async()=>++calls===1 ?
     {ok:true,json:async()=>({message:{content:'{"score":101,"reason":"invalid"}'}})} : ok()});
   const assess=()=>ai.assess(job(1),store.config(),store);
-  assert.match(await assess(),/недоступен/);
+  assert.match(await assess(),/unavailable/);
   now+=299999;
-  assert.match(await assess(),/недоступен/);
+  assert.match(await assess(),/unavailable/);
   assert.equal(calls,1);
   now++;
   assert.match(await assess(),/85\/100/);
@@ -180,20 +180,20 @@ test('limits are shown to their owners and zero limits leave ordinary delivery e
   const commands=new Commands(store,engine.tg,engine);
   const send=(id,text)=>commands.handle({message:{chat:{id,type:'private'},from:{id},text}});
   await send(77,'/find');
-  assert.match(sent.at(-1).text,/Дневной лимит каталога/);
+  assert.match(sent.at(-1).text,/Daily catalog limit/);
   await send(77,'/notifications');
-  assert.match(sent.at(-1).text,/каталогу за сутки: 0\/0/);
-  assert.doesNotMatch(sent.at(-1).text,/Вызовы ИИ/);
+  assert.match(sent.at(-1).text,/Daily catalog requests: 0\/0/);
+  assert.doesNotMatch(sent.at(-1).text,/Daily AI/);
   await send(42,'/status');
-  assert.match(sent.at(-1).text,/Вызовы ИИ за сутки: 0\/0/);
+  assert.match(sent.at(-1).text,/Daily AI requests: 0\/0/);
   sent.length=0;
   const request=t.mock.method(globalThis,'fetch',async()=>{throw Error('unexpected network call');});
   ingest([job(1)]);
   await engine.deliver();
   assert.equal(request.mock.callCount(),0);
   assert.equal(sent.length,2);
-  assert.match(sent.find(m=>m.to==='42').text,/лимит ИИ/);
-  assert.doesNotMatch(sent.find(m=>m.to==='77').text,/лимит ИИ/);
+  assert.match(sent.find(m=>m.to==='42').text,/AI limit/);
+  assert.doesNotMatch(sent.find(m=>m.to==='77').text,/AI limit/);
 });
 
 test('environment settings keep timeouts bounded and reject invalid daily limits',t=>{

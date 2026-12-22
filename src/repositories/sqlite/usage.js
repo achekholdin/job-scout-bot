@@ -5,7 +5,7 @@ export class LimitError extends Error {}
 export function createUsageRepository(db, {catalogLimit=200,aiLimit=50}) {
   const limits = {catalog:Number(catalogLimit),ai:Number(aiLimit)};
   if (!Object.values(limits).every(value=>Number.isSafeInteger(value) && value>=0)) {
-    throw new LimitError('CATALOG_DAILY_LIMIT и AI_DAILY_LIMIT должны быть целыми числами от нуля.');
+    throw new LimitError('CATALOG_DAILY_LIMIT and AI_DAILY_LIMIT must be nonnegative integers.');
   }
   db.exec(`CREATE TABLE IF NOT EXISTS daily_usage(
     user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,

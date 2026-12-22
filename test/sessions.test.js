@@ -67,14 +67,15 @@ test('wizard resumes after restart and duplicate completion creates exactly one 
   const file = database(t), user = chat(file.store);
   await user.send('/add');
   await user.send('QA in Europe');
-  await user.click(user.button('Пропустить'));
-  const europe = user.button('Европа');
+  await user.click(user.button('Skip'));
+  const europe = user.button('Europe');
   await user.click(europe);
   user.restart(file.restart());
   await user.click(europe); // same Telegram message, previous keyboard revision
-  assert.match(user.answers.at(-1).text, /устарела/);
-  await user.click(user.button('Дальше'));
-  const next = user.button('Дальше');
+  assert.match(user.answers.at(-1).text, /expired/);
+  await user.click(user.button('Next'));
+  await user.click(user.button('Save search'));
+  const next = user.button('Save anyway');
   await Promise.all([user.click(next), user.click(next)]);
   const searches = file.store.all('searches');
   assert.equal(searches.length, 2);
@@ -85,7 +86,7 @@ test('wizard resumes after restart and duplicate completion creates exactly one 
 test('filter prompt and board reply survive restart, old replies cannot edit a new dialog', async t => {
   const file = database(t), user = chat(file.store);
   await user.send('/filter 1');
-  await user.click(user.button('Название'));
+  await user.click(user.button('Name'));
   const prompt = user.latest;
   user.restart(file.restart());
   await user.send('New name', prompt);
@@ -100,8 +101,8 @@ test('filter prompt and board reply survive restart, old replies cannot edit a n
   await user.send('/add');
   await user.send('Stale name', prompt);
   await user.send('Fresh name');
-  assert.match(user.last.text, /Ключевые слова/);
-  assert.doesNotMatch(user.last.text, /сохранены в черновике/);
+  assert.match(user.last.text, /Keywords/);
+  assert.doesNotMatch(user.last.text, /saved in draft/);
   await user.send('/cancel');
   user.restart(file.restart());
   await user.send('Ignored');
@@ -111,21 +112,21 @@ test('filter prompt and board reply survive restart, old replies cannot edit a n
 test('old choice, reset and deletion buttons cannot mutate the current search', async t => {
   const file = database(t), user = chat(file.store);
   await user.send('/filter 1');
-  const original = user.latest, remove = user.button('Удалить фильтр');
-  await user.click(user.button('Формат работы'));
-  const choice = user.latest, remote = user.button('Удалённо');
-  await user.click(user.button('К настройкам поиска'));
+  const original = user.latest, remove = user.button('Delete search');
+  await user.click(user.button('Work setup'));
+  const choice = user.latest, remote = user.button('Remote');
+  await user.click(user.button('Back to search settings'));
   await user.click(remote, choice);
   await user.click(remove, original);
   await user.click('remove 1');
   await user.click('filter 1 mode remote');
   assert.equal(file.store.get('searches',1).mode, 'any');
-  await user.click(user.button('Минимальная зарплата'));
-  const resetId = user.latest - 1, reset = user.button('Сбросить', resetId);
+  await user.click(user.button('Minimum salary'));
+  const resetId = user.latest - 1, reset = user.button('Clear', resetId);
   await user.send('2500 EUR month net', user.latest);
   await user.click(reset, resetId);
   assert.equal(file.store.get('searches',1).salaryMin,2500);
-  await user.click(user.button('Удалить фильтр'),user.latest+1);
+  await user.click(user.button('Delete search'),user.latest+1);
   assert.equal(file.store.all('searches').length,1);
 });
 
@@ -136,12 +137,12 @@ test('sessions expire after inactivity and stale buttons do not extend the deadl
   await user.send('/add');
   now += dialogLifetime - 1;
   await user.send('Still active');
-  const skip = user.button('Пропустить'), id = user.latest;
+  const skip = user.button('Skip'), id = user.latest;
   now += dialogLifetime - 1;
   await user.click(skip,id+1);
   now++;
   await user.click(skip,id);
-  assert.match(user.answers.at(-1).text,/устарела/);
+  assert.match(user.answers.at(-1).text,/expired/);
   assert.equal(file.db.prepare('SELECT count(*) n FROM dialog_sessions').get().n,0);
   assert.equal(file.store.all('searches').length,1);
 });
@@ -155,8 +156,8 @@ test('two users and two chats keep independent prompts even with identical messa
   await Promise.all([a.send('/add'),b.send('/add')]);
   assert.equal(a.latest,b.latest);
   await Promise.all([a.send('First'),b.send('Second')]);
-  await a.click(b.button('Пропустить'));
-  assert.match(a.answers.at(-1).text,/устарела/);
+  await a.click(b.button('Skip'));
+  assert.match(a.answers.at(-1).text,/expired/);
   await second.withDialog('another', session => session.save({boardPrompt:2}));
   assert.equal(sessions.load('77').draft.search.name,'Second');
   assert.equal(sessions.load('another').boardPrompt,2);
@@ -175,22 +176,23 @@ test('same-chat updates wait for a pending prompt and continue after an error', 
   await file.store.withDialog('other', session => assert.equal(session.state,null));
   gate.resolve();
   await Promise.all([start,name]);
-  assert.match(user.last.text,/Ключевые слова/);
-  const skip = user.button('Пропустить');
+  assert.match(user.last.text,/Keywords/);
+  const skip = user.button('Skip');
   user.tg.send = async () => { throw Error('offline'); };
   await assert.rejects(user.send('/help'), /offline/);
   user.tg.send = send;
   await user.click(skip);
-  assert.match(user.last.text,/Локация/);
+  assert.match(user.last.text,/Location/);
 });
 
 test('a failed transaction keeps the draft available for a safe retry', async t => {
   const file = database(t), user = chat(file.store);
   await user.send('/add');
   await user.send('Retry');
-  await user.click(user.button('Пропустить'));
-  await user.click(user.button('Дальше'));
-  const submit = user.button('Дальше'), message = user.latest;
+  await user.click(user.button('Skip'));
+  await user.click(user.button('Next'));
+  await user.click(user.button('Save search'));
+  const submit = user.button('Save anyway'), message = user.latest;
   file.db.exec(`CREATE TRIGGER reject_finish BEFORE DELETE ON dialog_sessions
     BEGIN SELECT RAISE(ABORT,'write failed'); END`);
   await user.click(submit);
@@ -204,9 +206,10 @@ test('a lost confirmation and an expired callback cannot create a duplicate afte
   const file = database(t), user = chat(file.store);
   await user.send('/add');
   await user.send('Once');
-  await user.click(user.button('Пропустить'));
-  await user.click(user.button('Дальше'));
-  const submit = user.button('Дальше'), id = user.latest;
+  await user.click(user.button('Skip'));
+  await user.click(user.button('Next'));
+  await user.click(user.button('Save search'));
+  const submit = user.button('Save anyway'), id = user.latest;
   const send = user.tg.send;
   user.tg.send = async () => { throw Error('offline'); };
   await assert.rejects(user.click(submit), /offline/);
@@ -223,10 +226,11 @@ test('expiry while awaiting Telegram stops the final write', async t => {
   t.mock.method(Date, 'now', () => now);
   await user.send('/add');
   await user.send('Too late');
-  await user.click(user.button('Пропустить'));
-  await user.click(user.button('Дальше'));
+  await user.click(user.button('Skip'));
+  await user.click(user.button('Next'));
+  await user.click(user.button('Save search'));
   user.tg.call = async () => { now += dialogLifetime; };
-  await user.click(user.button('Дальше'));
-  assert.match(user.last.text,/Черновик устарел/);
+  await user.click(user.button('Save anyway'));
+  assert.match(user.last.text,/Draft expired/);
   assert.equal(file.store.all('searches').length,1);
 });

@@ -62,7 +62,7 @@ test('career collection merges native alternatives, preserves empty search resul
   assert.equal(result.complete,false);
   const empty=await collect(source,undefined,async()=>'<body class="b-vacancies-page"><h2>Немає вакансій</h2>');
   assert.deepEqual(empty.jobs,[]);
-  await assert.rejects(collect(source,undefined,async()=>'<p>maintenance</p>'),/0 распознанных/);
+  await assert.rejects(collect(source,undefined,async()=>'<p>maintenance</p>'),/0 recognized/);
 });
 
 test('SmartRecruiters sends each active query, partial results do not retire unrelated jobs',async()=>{
@@ -116,7 +116,7 @@ test('Sea accepts an explicit empty result and rejects a malformed response',asy
     return '{"code":0,"data":{"total_count":0,"job_list":null}}';
   },[{...defaultSearch,keywords:['QA Engineer']}]);
   assert.equal(result.jobs.length,0);
-  await assert.rejects(collect(source,undefined,async()=>'{"code":0,"data":{"total_count":1}}'),/Неожиданный формат Sea/);
+  await assert.rejects(collect(source,undefined,async()=>'{"code":0,"data":{"total_count":1}}'),/Unexpected format Sea/);
 });
 
 test('structured discovery reads detail URLs from ItemList and rotates without closing unseen jobs',async()=>{

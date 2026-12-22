@@ -24,24 +24,24 @@ function backup(db, path, prefix = 'before-owner-') {
 
 export function initialize(db, path, { owner, confirmOwner, timezone = 'Europe/Sofia' }) {
   if (!/^[1-9]\d*$/.test(owner) || typeof owner !== 'string') {
-    throw new OwnershipError('Нужен числовой Telegram ID владельца.');
+    throw new OwnershipError('Expected numeric Telegram ID owner.');
   }
   const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all().map(r => r.name));
   const bound = tables.has('users');
   if (bound) {
     const user = db.prepare("SELECT user_id FROM users WHERE role='owner'").get();
     if (user?.user_id !== owner) {
-      throw new OwnershipError('База привязана к другому владельцу. Проверьте TELEGRAM_OWNER_ID и DATA_DIR.');
+      throw new OwnershipError('Database belongs to another owner. Check TELEGRAM_OWNER_ID and DATA_DIR.');
     }
-    if (confirmOwner !== undefined) throw new OwnershipError('База уже привязана. Запустите бота без --bind-owner.');
+    if (confirmOwner !== undefined) throw new OwnershipError('Database already linked. Start without --bind-owner.');
     if (db.prepare("SELECT 1 FROM settings WHERE key='private_sources_v1'").get()) return;
   }
 
   const legacy = tables.size > 0;
   if (legacy && !bound && confirmOwner !== owner) {
-    throw new OwnershipError('База без привязки. Подтвердите ID прежнего владельца по инструкции в docs/SETUP_RU.md (--bind-owner).');
+    throw new OwnershipError('Unlinked database. Confirm ID previous owner as described in docs/SETUP_RU.md (--bind-owner).');
   }
-  if (!legacy && confirmOwner !== undefined) throw new OwnershipError('Нет старой базы для привязки. Проверьте DATA_DIR.');
+  if (!legacy && confirmOwner !== undefined) throw new OwnershipError('No legacy database to link. Check DATA_DIR.');
 
   const snapshot = legacy ? backup(db, path, bound ? 'before-private-' : 'before-owner-') : undefined;
   db.exec('BEGIN IMMEDIATE');

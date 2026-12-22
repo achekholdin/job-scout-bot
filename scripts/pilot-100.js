@@ -47,7 +47,7 @@ async function exercise(store) {
       blockedAttempts++;
       throw Object.assign(Error('blocked'),{status:403});
     }
-    if (id===owner) assert.match(text,/ИИ временно/);
+    if (id===owner) assert.match(text,/AI temporarily/);
     notices.get(id).push(text.match(/QA Engineer(?: Team\d+)? \d+/)?.[0]);
   }},async()=>{
     if (++scans===2) await delay(1500);

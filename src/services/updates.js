@@ -109,7 +109,7 @@ export class UpdateProcessor {
     this.scheduled = setImmediate(()=>{
       this.scheduled = null;
       try { this.pump(); }
-      catch { console.error('Ошибка чтения журнала команд.'); }
+      catch { console.error('Could not read command log.'); }
     });
   }
 
@@ -121,7 +121,7 @@ export class UpdateProcessor {
       if (this.running.has(row.user_id)) continue;
       const task = this.process(row)
         .then(()=>this.resume())
-        .catch(()=>console.error('Ошибка журнала команд.'))
+        .catch(()=>console.error('Command log error.'))
         .finally(()=>this.running.delete(row.user_id));
       this.running.set(row.user_id,task);
       if (this.running.size>=8) break;

@@ -65,7 +65,7 @@ test('owner grants a distinct account once, settings and searches stay scoped af
   assert.equal(bot.messages.length,2);
   assert.ok(bot.messages.every(m=>m.to==='42'));
   await bot.message(42,'/users');
-  assert.match(bot.messages.at(-1).text,/77.*участник/);
+  assert.match(bot.messages.at(-1).text,/77.*member/);
   const member=bot.store.forUser('77');
   assert.equal(member.role,'member');
   assert.equal(member.config().profile,'');
@@ -98,9 +98,9 @@ test('members cannot invoke operator commands through text, callbacks or the sto
   for(const cmd of ['scan','interval 30','source email','sources','coverage','addcompany','status',
     'allow 88','revoke 42','users','ai on','profile test','SCAN@my_bot']) {
     await bot.message(77,'/'+cmd);
-    assert.match(bot.messages.at(-1).text,/недоступна/);
+    assert.match(bot.messages.at(-1).text,/unavailable/);
     await bot.click(77,cmd);
-    assert.match(bot.messages.at(-1).text,/недоступна/);
+    assert.match(bot.messages.at(-1).text,/unavailable/);
   }
   assert.equal(member.patchBot,undefined);
   assert.equal(member.allow,undefined);
@@ -131,7 +131,7 @@ test('members can search and mark public jobs, private jobs stay hidden even by 
   assert.match(bot.messages.at(-1).text,/PublicRole/);
   await bot.click(77,'job show '+privateJob.id);
   await bot.click(77,'job saved '+privateJob.id);
-  assert.match(bot.messages.at(-1).text,/не найдена/);
+  assert.match(bot.messages.at(-1).text,/not found/);
   await bot.click(77,'job saved '+job.id);
   await bot.message(77,'/saved');
   assert.match(bot.messages.at(-1).text,/PublicRole/);
@@ -154,11 +154,11 @@ test('revocation cancels stale dialogs and denies old handles even after reactiv
   await bot.click(77,old,77,prompt);
   assert.equal(bot.messages.length,count);
   assert.equal(bot.calls.length,0);
-  assert.throws(()=>previous.patch({paused:true}),/отозван/);
+  assert.throws(()=>previous.patch({paused:true}),/revoked/);
   bot.store.allow('77');
-  assert.throws(()=>previous.all('searches'),/отозван/);
+  assert.throws(()=>previous.all('searches'),/revoked/);
   await bot.click(77,old,77,prompt);
-  assert.match(bot.calls.at(-1).data.text,/устарела/);
+  assert.match(bot.calls.at(-1).data.text,/expired/);
   assert.equal(bot.store.forUser('77').all('searches').length,1);
   bot.store.revoke('77');
   bot.restart();
@@ -218,7 +218,7 @@ test('catalog limits are personal and include previews',t=>{
   bot.store.allow('88');
   const browse=user=>user.catalog(user.all('searches')[0]);
   for(let i=0;i<12;i++) browse(bot.store.forUser('77'));
-  assert.throws(()=>browse(bot.store.forUser('77')),/Слишком много/);
+  assert.throws(()=>browse(bot.store.forUser('77')),/Too many/);
   browse(bot.store.forUser('88'));
   browse(bot.store);
   now+=10000;

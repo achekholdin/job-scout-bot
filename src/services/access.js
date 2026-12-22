@@ -23,16 +23,16 @@ export function manageAccess(store, command, args) {
   if (command === 'users') {
     const users = store.users();
     return users.length ? users.map(user =>
-      `${user.user_id} — ${user.role === 'member' ? 'участник' : 'доступ отозван'}`).join('\n')
-      : 'Участников нет. Чтобы выдать доступ, отправьте /allow ID.';
+      `${user.user_id} — ${user.role === 'member' ? 'member' : 'access revoked'}`).join('\n')
+      : 'No members. To grant access, send /allow ID.';
   }
   if (command === 'allow') {
-    if (!store.allow(args)) return 'У пользователя уже есть доступ.';
-    return `Доступ выдан пользователю ${args}. Он может открыть /start в личном чате с ботом. При активных участниках сбор почты отключён.`;
+    if (!store.allow(args)) return 'User already has access.';
+    return `Access granted to ${args}. They can open /start in a private chat. Mail collection is disabled while members have access.`;
   }
   if (command === 'revoke') {
-    return store.revoke(args) ? `Доступ пользователя ${args} отозван. Его поиски и отметки сохранены.`
-      : 'У пользователя нет доступа.';
+    return store.revoke(args) ? `Access for ${args} revoked. Searches and marks are retained.`
+      : 'User has no access.';
   }
-  throw Error('Неизвестная команда управления доступом.');
+  throw Error('Unknown access command.');
 }

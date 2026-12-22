@@ -51,7 +51,7 @@ test('a broad search does not crowd out a narrow one, even across a 1200-job boa
   assert.equal(first.jobs.length,981);
   assert.ok(first.jobs.some(j=>j.title==='Engineer Rare'));
   assert.equal(first.complete,false);
-  assert.match(first.warning,/лимит/);
+  assert.match(first.warning,/limit/);
   const next=await collect({...workday,cursor:first.cursor},workdayFixture(calls),undefined,searches);
   assert.equal(calls[50].offset,980);
   assert.equal(new Set([...first.jobs,...next.jobs].map(job=>job.id)).size,1201);
@@ -86,7 +86,7 @@ test('a truncated, repeating or changing Workday snapshot never retires old jobs
     };
     const result=await collect(workday,read);
     assert.equal(result.complete,false);
-    assert.match(result.warning,/часть/);
+    assert.match(result.warning,/Partial/);
     store.ingest(result.jobs,store.get('sources',id),[],result.complete);
     assert.equal(store.getJob(old.id).active,true);
   }
@@ -105,10 +105,10 @@ test('manual boards and built-in boards share identity, but EU Lever is distinct
   const bot=new Commands(store,{send:async (_,text)=>messages.push(text)},
     {collector:async()=>{requests++;return {jobs:[]};}});
   await command(bot,'/source https://jobs.ashbyhq.com/ClickHouse');
-  assert.match(messages.at(-1),/уже добавлен/);
+  assert.match(messages.at(-1),/already added/);
   assert.equal(requests,0);
   assert.equal(store.all('sources').length,2);
-  assert.throws(()=>store.add('sources',{...board,region:'global'}),/уже добавлен/);
+  assert.throws(()=>store.add('sources',{...board,region:'global'}),/already added/);
   await command(bot,'/source lever demo');
   await command(bot,'/source lever demo eu');
   assert.equal(store.all('sources').length,4);
@@ -218,7 +218,7 @@ test('a changing total on a resumed SmartRecruiters board starts the next scan f
   total=1;
   const resumed=await collect({...source,cursor:first.cursor},read);
   assert.equal(resumed.complete,false);
-  assert.match(resumed.warning,/часть/);
+  assert.match(resumed.warning,/Partial/);
   const fresh=await collect({...source,cursor:resumed.cursor},read);
   assert.equal(fresh.complete,true);
   assert.deepEqual(offsets.slice(-2),[100,0]);
@@ -233,12 +233,12 @@ test('a manual scan observes the cooldown, saves coverage, and resumes the pendi
   const engine=new Engine(store,{},(source,plan)=>collect(source,workdayFixture(calls),undefined,plan));
   await engine.scan({manual:true});
   const after=store.botConfig().manualAfter;
-  assert.match(await engine.scan({manual:true}),/минуту/);
+  assert.match(await engine.scan({manual:true}),/minute/);
   assert.equal(calls.length,50);
   const messages=[];
   const bot=new Commands(store,{send:async (_,text)=>messages.push(text)},engine);
   await command(bot,'/coverage');
-  assert.match(messages[0],/обходе: 1\/2/);
+  assert.match(messages[0],/scan: 1\/2/);
   assert.doesNotMatch(messages[0],/Rare/);
   t.mock.method(Date,'now',()=>after);
   await engine.scan({manual:true});

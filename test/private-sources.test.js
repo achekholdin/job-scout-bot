@@ -162,7 +162,7 @@ test('foreign IDs cannot reach search, callbacks, marks, notifications or AI eve
   const commands = new Commands(store,tg,engine);
   await commands.handle({callback_query:{id:'test',data:'job show '+privateId,
     from:{id:42},message:{chat:{type:'private',id:42}}}});
-  assert.deepEqual(messages,['Вакансия не найдена']);
+  assert.deepEqual(messages,['Job not found']);
   assert.equal(other.jobs.get(privateId).company,'PrivateCompany');
   assert.equal(other.notifications.countPending(),1);
 });
@@ -201,7 +201,7 @@ function oldDatabase(path) {
 test('bound migration splits a contaminated card, rebuilds links and FTS, and preserves one delivery', t => {
   const path = tempPath(t);
   oldDatabase(path).close();
-  assert.throws(() => new Store(path,{owner:'77'}),/другому владельцу/);
+  assert.throws(() => new Store(path,{owner:'77'}),/another owner/);
   const store = new Store(path,{owner});
   const db = new DatabaseSync(path);
   try {

@@ -20,7 +20,7 @@ class UserStore {
   get role() { return 'member'; }
   get userId() { return this.#repos.userId; }
   get #scope() {
-    if (!this.active) throw Error('Доступ отозван.');
+    if (!this.active) throw Error('Access revoked.');
     return this.#repos;
   }
 
@@ -53,8 +53,8 @@ class UserStore {
     if (this.role === 'member') {
       const now = Date.now();
       this.#catalogReads = this.#catalogReads.filter(time => time > now - 10000);
-      if (this.#catalogReads.length >= 12) throw Error('Слишком много запросов к каталогу. Повторите через 10 секунд.');
-      if (!this.#scope.usage.take('catalog')) throw Error('Дневной лимит каталога исчерпан. Доступ возобновится в 00:00 UTC.');
+      if (this.#catalogReads.length >= 12) throw Error('Too many catalog requests. Try again in 10 seconds.');
+      if (!this.#scope.usage.take('catalog')) throw Error('Daily catalog limit reached. Access resumes at 00:00 UTC.');
       this.#catalogReads.push(now);
     }
     return catalog(this.#scope.jobs, search, page, size, query, kind);

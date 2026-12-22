@@ -47,7 +47,7 @@ test('existing members opt in once and get at most ten public matches, then new 
   const first=member.catalog(member.all('searches')[0]).jobs[0];
   member.setJobAction(first.id,'applied');
   await command('/notifications');
-  assert.match(messages.at(-1).text,/выключены/);
+  assert.match(messages.at(-1).text,/off/);
   await command('/resume');
   assert.equal(member.stats().pending,10);
   assert.ok(member.pending().every(item=>item.id!==first.id));
@@ -248,7 +248,7 @@ test('unconfirmed Telegram sends and interrupted reservations never auto-replay'
   assert.equal(attempts,1);
   assert.equal(member.uncertainCount(),2);
   await command('/notifications');
-  assert.match(messages.at(-1).text,/не подтверждена: 2/);
+  assert.match(messages.at(-1).text,/Unconfirmed deliveries: 2/);
 });
 
 test('restart respects an unexpired lease and recovers after expiry without replaying in-flight work',async t=>{

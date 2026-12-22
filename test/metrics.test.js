@@ -81,20 +81,20 @@ test('metrics exclude their own request and do not expose personal data or grant
   await step();
   await step();
   const report=sent.find(m=>m.to==='42').text;
-  assert.match(report,/Мониторинг/);
-  assert.match(report,/Команды и ответы — 1/);
-  assert.match(report,/Вакансии — 2/);
-  assert.match(report,/На паузе — 1.*подборках — 1/);
-  assert.match(report,/Начало записи SQLite — .*всего/);
-  assert.match(report,/Транзакции SQLite — .*всего/);
+  assert.match(report,/Monitoring/);
+  assert.match(report,/Commands and replies — 1/);
+  assert.match(report,/Jobs — 2/);
+  assert.match(report,/Paused — 1.*digests — 1/);
+  assert.match(report,/Write start SQLite — .*total/);
+  assert.match(report,/Transactions SQLite — .*total/);
   assert.doesNotMatch(report,/confidential|710928315|example\.org/i);
   assert.ok(report.length<4000);
   assert.equal(member.queueSnapshot,undefined);
   assert.equal(member.metrics,undefined);
   await commands.handle(message(3,'/metrics',id));
-  assert.match(sent.at(-1).text,/недоступна/);
+  assert.match(sent.at(-1).text,/unavailable/);
   await commands.handle({callback_query:{data:'metrics',id:'x',from:{id},message:{chat:{type:'private',id}}}});
-  assert.doesNotMatch(sent.at(-1).text,/Мониторинг|SQLite/);
+  assert.doesNotMatch(sent.at(-1).text,/Monitoring|SQLite/);
 });
 
 test('pilot counts distinct active chats, forgets revoked access and separates paused subscriptions',async t=>{
@@ -155,7 +155,7 @@ test('queue ages are personal and instant and daily counters measure individual 
   ingest([vacancy(2)]);
   now+=60000;
   await commands.handle(message(1,'/notifications',77));
-  assert.match(sent.at(-1).text,/ждёт 2 мин/);
+  assert.match(sent.at(-1).text,/waiting 2 min/);
   await engine.delivery.run(store);
   assert.deepEqual(store.metrics.snapshot().instant,{count:2,p50:60000,p95:120000});
   assert.equal(store.oldestPending(),null);
@@ -163,7 +163,7 @@ test('queue ages are personal and instant and daily counters measure individual 
   now+=60000;
   await engine.delivery.run(member,()=>new Date(now));
   assert.deepEqual(store.metrics.snapshot().daily,{count:2,p50:120000,p95:180000});
-  assert.equal(sent.filter(m=>m.text.includes('Ежедневная подборка')).length,1);
+  assert.equal(sent.filter(m=>m.text.includes('Daily digest')).length,1);
   assert.equal(member.oldestPending(),null);
   assert.deepEqual(store.queueSnapshot('123').notices,[]);
 });
@@ -190,7 +190,7 @@ test('source counters distinguish incomplete results, warnings, failures and act
   });
   const task=engine.scan();
   assert.ok(store.metrics.snapshot().scanning>=0);
-  assert.match(await engine.scan(),/уже идёт/);
+  assert.match(await engine.scan(),/already running/);
   gate.resolve({jobs:[],complete:false,warning:'incomplete'});
   await task;
   const data=store.metrics.snapshot();

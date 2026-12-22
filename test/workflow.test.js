@@ -115,11 +115,11 @@ test('Telegram opens the active search, reviews incomplete jobs and connects a c
     const send=(text,reply)=>bot.handle({message:{chat,from,text,reply_to_message:{message_id:reply}}});
     const click=data=>bot.handle({callback_query:{data,id:'cb',from,message:{chat,message_id:messages.length}}});
     await click('find');
-    assert.match(messages.at(-1).text,/Совпадений.*нет/);
+    assert.match(messages.at(-1).text,/No matches/);
     await click('incomplete 1');
-    assert.match(messages.at(-1).text,/формат работы не указан/);
+    assert.match(messages.at(-1).text,/work setup missing/);
     await click(`job show ${job.id} 1`);
-    assert.match(messages.at(-1).text,/формат работы не указан/);
+    assert.match(messages.at(-1).text,/work setup missing/);
     await click('addcompany');
     await send('https://jobs.ashbyhq.com/demo.company',messages.length);
     assert.equal(db.all('sources')[1].board,'demo.company');

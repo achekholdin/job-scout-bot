@@ -96,7 +96,7 @@ test('changed filters suppress stale queued match',async()=>{
 });
 test('failing source does not prevent other sources; cursor stored atomically',async()=>{
  const db=setup();db.add('sources',{type:'email',name:'Email',enabled:true});
- const engine=new Engine(db,{},async s=>{if(s.id===1)throw Error('HTTP 403: источник недоступен');return {jobs:[job(20,{sourceId:2})],cursor:{uid:42,validity:'1'}};});
+ const engine=new Engine(db,{},async s=>{if(s.id===1)throw Error('HTTP 403: source unavailable');return {jobs:[job(20,{sourceId:2})],cursor:{uid:42,validity:'1'}};});
  await engine.scan();assert.equal(db.get('sources',1).failures,1);assert.equal(db.get('sources',2).cursor.uid,42);assert.equal(db.stats().pending,1);db.close();
 });
 test('source backoff respected by manual scan',async()=>{
@@ -135,13 +135,14 @@ test('Telegram filter editor saves button choices and replies to the active prom
  };
  try {
    await send('/menu');
-   await click('Фильтры');
+   await click('Searches');
    await click('1. QA');
-   await click('Формат работы');
-   await click('Удалённо');
+   await click('Work setup');
+   await click('Remote');
+   await click('Save changes');
    assert.equal(db.get('searches',1).mode,'remote');
 
-   await click('Минимальная зарплата');
+   await click('Minimum salary');
    const promptId=messages.length;
    assert.equal(messages.at(-1).markup.force_reply,true);
    await send('2800 EUR month net',promptId-1);
@@ -151,13 +152,15 @@ test('Telegram filter editor saves button choices and replies to the active prom
    await send('2800 EUR month net',promptId);
    assert.equal(db.get('searches',1).salaryMin,2800);
 
-   await click('Название');
+   await click('Name');
    const cancelledPromptId=messages.length;
    await send('/cancel');
    await send('Other search',cancelledPromptId);
    assert.equal(db.get('searches',1).name,'QA');
    await send('/filter 1');
-   await click('Удалить фильтр');
+   await click('Delete search');
+   assert.equal(db.all('searches').length,1);
+   await click('Confirm deletion');
    assert.equal(db.all('searches').length,0);
  } finally {db.close();}
 });
@@ -179,7 +182,7 @@ test('manual button bypasses the timer and stopping the last filter discards in-
    await click();
    assert.equal(calls,1);
    await click();
-   assert.equal(messages.at(-1),'Поиск уже в процессе, ожидайте результат');
+   assert.equal(messages.at(-1),'Scan already in progress. Please wait');
    db.remove('searches',1);
    finish({jobs:[job()]});
    await new Promise(resolve=>setImmediate(resolve));
@@ -188,7 +191,7 @@ test('manual button bypasses the timer and stopping the last filter discards in-
    await engine.tick();
    await click();
    assert.equal(calls,1);
-   assert.match(messages.at(-1),/Нет активных фильтров/);
+   assert.match(messages.at(-1),/No active searches/);
  } finally {db.close();}
 });
 test('filter wizard supports back, multiselect, skip and cancellation',async()=>{
@@ -212,21 +215,21 @@ test('filter wizard supports back, multiselect, skip and cancellation',async()=>
  };
  try {
    await send('/add');
-   assert.equal(messages.get(latest).text,'Дайте название вашему фильтру.');
+   assert.equal(messages.get(latest).text,'Name your search.');
    await send('Old name');
    const oldStep=latest;
-   await click('Назад');
-   await click('Отмена',oldStep);
+   await click('Back');
+   await click('Cancel',oldStep);
    await send('European QA');
    await send('QA Engineer, Tester');
-   await click('Дальше');
-   await click('Европа');
+   await click('Next');
+   await click('Europe');
    await click('Bulgaria');
-   await click('Дальше');
+   await click('Next');
    await click('Remote');
    await click('Hybrid');
    await click('✓ Remote');
-   await click('Дальше');
+   await click('Save search');
    const search=db.get('searches',2);
    assert.equal(search.name,'European QA');
    assert.deepEqual(search.regions,['eu','bulgaria']);
@@ -239,17 +242,19 @@ test('filter wizard supports back, multiselect, skip and cancellation',async()=>
 
    await send('/add');
    await send('Worldwide jobs');
-   await click('Пропустить');
-   assert.match(messages.get(latest).text,/Шаг пропущен/);
-   await click('Дальше');
-   assert.match(messages.get(latest).text,/по всем странам мира/);
-   await click('Дальше');
+   await click('Skip');
+   assert.match(messages.get(latest).text,/Skipped/);
+   await click('Next');
+   assert.match(messages.get(latest).text,/worldwide/);
+   await click('Save search');
+   assert.match(messages.get(latest).text,/Broad search/);
+   await click('Save anyway');
    assert.match(messages.get(latest).text,/Remote, Hybrid, On-site/);
    assert.equal(matches(job(6,{title:'Developer',location:'Tokyo'}),db.get('searches',3)),true);
 
    await send('/add');
-   await click('Отмена');
-   assert.match(messages.get(latest).text,/Создание фильтра отменено/);
+   await click('Cancel');
+   assert.match(messages.get(latest).text,/Search cancelled/);
    assert.equal(db.all('searches').length,3);
  } finally {db.close();}
 });
@@ -273,7 +278,7 @@ test('Ashby uses public board API and maps listed jobs and compensation',async()
  assert.equal(vacancy.mode,'remote');
  assert.deepEqual(vacancy.countries,['DE','BG']);
  assert.deepEqual(vacancy.salary,{min:50000,max:60000,currency:'EUR',period:'year',kind:'unknown'});
- await assert.rejects(collect(source,async()=>JSON.stringify({jobs:[{}]})),/Неожиданный формат/);
+ await assert.rejects(collect(source,async()=>JSON.stringify({jobs:[{}]})),/Unexpected format/);
 });
 test('Telegram registers Ashby boards and finds vacancies already in the catalog',async()=>{
  const db=setup();
@@ -393,7 +398,7 @@ test('daily digest observes local time and marks one delivery per day',async()=>
    await engine.deliverDigest(db.config(),new Date('2026-01-02T06:59:00Z'));
    assert.equal(messages.length,0);
    await engine.deliverDigest(db.config(),new Date('2026-01-02T07:00:00Z'));
-   assert.match(messages[0],/Ежедневная подборка/);
+   assert.match(messages[0],/Daily digest/);
    assert.equal(db.pending().length,0);
    db.ingest([job(2)],db.get('sources',1),db.all('searches'));
    await engine.deliverDigest(db.config(),new Date('2026-01-02T12:00:00Z'));
@@ -405,9 +410,9 @@ test('daily digest observes local time and marks one delivery per day',async()=>
 });
 test('vacancy message omits missing fields and displays a known salary',()=>{
  const missing=jobMessage(job(1,{salary:{max:null}}),['QA']);
- assert.doesNotMatch(missing,/Компания:|Локация:|Формат:|Зарплата:/);
+ assert.doesNotMatch(missing,/Company:|Location:|Format:|Salary:/);
  const known=jobMessage(job(2,{company:'Example',location:'Sofia',mode:'hybrid',salary:{max:3000,currency:'EUR',period:'month',kind:'net'}}),['QA']);
- assert.match(known,/Компания: Example\nЛокация: Sofia\nФормат: hybrid\nЗарплата: 3000 EUR \/ month \(net\)/);
+ assert.match(known,/Company: Example\nLocation: Sofia\nFormat: hybrid\nSalary: 3000 EUR \/ month \(net\)/);
 });
 test('unsafe source host rejected',()=>{assert.throws(()=>checkUrl('http://127.0.0.1'));assert.throws(()=>checkUrl('https://evil.example'));assert.throws(()=>checkUrl('https://dev.bg:8443'));assert.equal(checkUrl('https://dev.bg/').hostname,'dev.bg');});
 test('Telegram API failure sanitizes token and respects retry_after',async()=>{
@@ -426,10 +431,10 @@ test('disabled source during in-flight scan is not ingested',async()=>{
 test('scan mutex prevents overlapping source requests',async()=>{
  const db=setup();let unblock;const gate=new Promise(r=>{unblock=r;});let calls=0;
  const e=new Engine(db,{},async()=>{calls++;await gate;return {jobs:[]};});
- const run=e.scan();assert.equal(await e.scan(),'Проверка уже идёт.');unblock();await run;assert.equal(calls,1);db.close();
+ const run=e.scan();assert.equal(await e.scan(),'Scan already running.');unblock();await run;assert.equal(calls,1);db.close();
 });
 test('Telegram long polling aborts promptly for Docker SIGTERM shutdown',async()=>{
  const tg=new Telegram('123:SECRET',(_,options)=>new Promise((_,reject)=>options.signal.addEventListener('abort',()=>reject(Error('aborted')))));
  const pending=tg.call('getUpdates');tg.abortPolling();
- await assert.rejects(pending,/ошибка сети или таймаут/);
+ await assert.rejects(pending,/network error or timeout/);
 });

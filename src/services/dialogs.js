@@ -40,12 +40,12 @@ export function createDialogs({sessions, searches, transaction}, active = () => 
         this.state = null;
       },
       finishDraft(search) {
-        if (!active()) throw Error('Доступ отозван.');
+        if (!active()) throw Error('Access revoked.');
         const id = transaction(() => {
           // The callback acknowledgement awaited Telegram before this write.
           const current = sessions.load(chatId);
           if (current?.draft?.step !== 'modes' || current.controls.version !== this.state.controls.version) {
-            throw Error('Черновик устарел. Откройте /filters или начните заново через /add.');
+            throw Error('Draft expired. Open /filters or restart with /add.');
           }
           const id = searches.add(search);
           sessions.clear(chatId);

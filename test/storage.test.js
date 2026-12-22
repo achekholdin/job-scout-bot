@@ -161,6 +161,6 @@ test('startup blocks legacy delivery and binding runs offline under the applicat
   const migration = run(owner,'--bind-owner',owner);
   assert.equal(migration.status,0,migration.stderr);
   assert.equal(readdirSync(dir).filter(name=>name.startsWith('before-owner-')).length,1);
-  assert.match(run('77').stderr,/другому владельцу/);
+  assert.match(run('77').stderr,/another owner/);
   assert.equal(existsSync(join(dir,'bot.lock')),false);
 });

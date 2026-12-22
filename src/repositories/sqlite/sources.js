@@ -52,7 +52,7 @@ export function createSourceRepository(db, userId) {
     enabledIds: () => new Set(enabled.all(userId).map(row => row.id)),
     add(source) {
       const key = sourceKey(source);
-      if (key && all().some(item=>sourceKey(item)===key)) throw Error('Такой источник уже добавлен');
+      if (key && all().some(item=>sourceKey(item)===key)) throw Error('Source already added');
       const id = sequence.get().id + 1;
       insert(id, source);
       saveSequence.run(String(id));

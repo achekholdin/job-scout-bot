@@ -43,7 +43,7 @@ export async function collectQueryPages(source, terms, budget, readPage) {
     const task = tasks.shift();
     const {term,state,seen} = task;
     const {jobs:items,total,partial} = await readPage(term,state.page,state.offset,state.total);
-    if (!Number.isSafeInteger(total) || total<0) throw Error('Неожиданный формат счётчика вакансий');
+    if (!Number.isSafeInteger(total) || total<0) throw Error('Unexpected job count format');
     const before = seen.size;
     for (const job of items) {
       seen.add(job.id);
@@ -55,7 +55,7 @@ export async function collectQueryPages(source, terms, budget, readPage) {
     // On a resumed query the server's total can legitimately have changed.
     // Save a reset cursor instead of repeatedly requesting an obsolete page.
     if (inconsistent && source.type==='smartrecruiters' && !task.resumed) {
-      throw Error('Неожиданный формат пагинации SmartRecruiters');
+      throw Error('Unexpected pagination format SmartRecruiters');
     }
     state.total = total;
     state.lastSuccess = Date.now();
@@ -72,8 +72,8 @@ export async function collectQueryPages(source, terms, budget, readPage) {
       tasks.push(task);
     }
   }
-  const warning = changed ? 'Получена часть выдачи: список изменился или страница неполная.'
-    : tasks.length ? 'Достигнут лимит страниц. Сбор продолжится при следующей проверке.' : '';
+  const warning = changed ? 'Partial results. The list changed or a page was incomplete.'
+    : tasks.length ? 'Page limit reached. Collection resumes on the next scan.' : '';
   return {jobs:[...jobs.values()],complete:complete && !warning,warning,
     cursor:{queries,queryTurn:tasks[0]?.key}};
 }

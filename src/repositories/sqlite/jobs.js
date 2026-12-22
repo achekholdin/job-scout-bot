@@ -94,8 +94,9 @@ export function createJobRepository(db, userId) {
     },
     setAction(id, state) {
       if (!get(id)) return false;
-      if (state === 'unhide') {
-        db.prepare("DELETE FROM job_marks WHERE user_id=? AND job_id=? AND state='hidden'").run(userId, id);
+      if (['unhide','unsave','unapply'].includes(state)) {
+        const mark = {unhide:'hidden',unsave:'saved',unapply:'applied'}[state];
+        db.prepare('DELETE FROM job_marks WHERE user_id=? AND job_id=? AND state=?').run(userId,id,mark);
       } else if (['saved','applied','hidden'].includes(state)) {
         db.prepare('INSERT OR IGNORE INTO job_marks(user_id,job_id,state,updated) VALUES(?,?,?,?)')
           .run(userId, id, state, Date.now());

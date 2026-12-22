@@ -9,11 +9,11 @@ export function createUserRepository(db, owner, timezone) {
 
   function validate(id) {
     if (typeof id !== 'string' || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) {
-      throw Error('Укажите числовой Telegram ID пользователя.');
+      throw Error('Enter a numeric Telegram user ID.');
     }
     const current = role.get(id)?.role;
-    if (id === owner || current === 'owner') throw Error('Нельзя изменить доступ владельца.');
-    if (current && !['member','blocked'].includes(current)) throw Error('Неизвестная роль пользователя.');
+    if (id === owner || current === 'owner') throw Error('Owner access cannot be changed.');
+    if (current && !['member','blocked'].includes(current)) throw Error('Unknown user role.');
     return current;
   }
 

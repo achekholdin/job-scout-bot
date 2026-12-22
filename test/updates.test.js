@@ -178,7 +178,7 @@ test('replays before and after restart produce one search and one reply',async t
   await a.drain();
   assert.equal(a.store.all('searches').length,2);
   assert.equal(a.sent.length,1);
-  assert.match(a.sent[0].text,/Создан поиск/);
+  assert.match(a.sent[0].text,/Created search/);
 });
 
 test('reply journal failure rolls back the effect and retries it once after recovery',async t=>{
@@ -324,7 +324,7 @@ test('permanent and repeated failures have a finite lifetime and release the nex
   a.tg.send=send;
   a.receive(message(3,'/status'));
   await a.drain();
-  assert.match(a.sent[0].text,/Журнал команд • ошибок: 2/);
+  assert.match(a.sent[0].text,/Command log • errors: 2/);
   now+=8*86400000;
   a.receive(message(1,'/pause'),message(4,'/version'));
   assert.equal(a.row(1),undefined);
@@ -351,15 +351,15 @@ test('a stale callback is acknowledged once and does not change a newer wizard p
   a.tg.call=async(method,data)=>answers.push(data);
   a.receive(message(1,'/add'),message(2,'First'));
   await a.drain();
-  const skip=a.sent[1].markup.inline_keyboard.flat().find(b=>b.text==='Пропустить');
+  const skip=a.sent[1].markup.inline_keyboard.flat().find(b=>b.text==='Skip');
   a.receive(click(3,skip.callback_data,2));
   await a.drain();
-  assert.match(a.sent.at(-1).text,/Локация/);
+  assert.match(a.sent.at(-1).text,/Location/);
   a.open();
   a.receive(click(3,skip.callback_data,2),click(4,skip.callback_data,2));
   await a.drain();
   assert.equal(answers.length,2);
-  assert.match(answers[1].text,/устарела/);
+  assert.match(answers[1].text,/expired/);
   assert.equal(a.row(4).state,'done');
   assert.equal(a.sent.length,3);
 });

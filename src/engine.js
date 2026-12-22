@@ -20,7 +20,7 @@ export class Engine {
     this.tg=tg;
     this.collector=async (source,searches=[])=>{
       if (source.type==='email' && !store.canReadMailbox(source.id)) {
-        throw Error('IMAP доступен только владельцу в личном режиме');
+        throw Error('IMAP available only to the owner in single-user mode');
       }
       try { return await collector(source,searches); }
       catch(error) {
@@ -50,10 +50,10 @@ export class Engine {
     return !this.stopped && this.plan(undefined,options).length>0;
   }
   async scan(options={}) {
-    if(this.busy) return 'Проверка уже идёт.';
-    if(!this.hasActiveSearches(options)) return 'Нет активных фильтров. Добавьте или включите поиск.';
+    if(this.busy) return 'Scan already running.';
+    if(!this.hasActiveSearches(options)) return 'No active searches. Create or enable one.';
     if(options.manual) {
-      if(this.store.botConfig().manualAfter>Date.now()) return 'Повторная ручная проверка доступна через минуту после запуска предыдущей.';
+      if(this.store.botConfig().manualAfter>Date.now()) return 'Wait one minute between manual scans.';
       this.store.patchBot({manualAfter:Date.now()+60000});
     }
     this.busy=true;let total=0, errors=0, mailboxPaused=false, completed=false;
@@ -121,11 +121,11 @@ export class Engine {
       await Promise.all(Array.from({length:Math.min(3,byHost.size)},async()=>{
         for(const groups of hosts) for(const group of groups.values()) await scanGroup(group);
       }));
-      if(this.stopped) return 'Проверка остановлена.';
+      if(this.stopped) return 'Scan stopped.';
       this.store.patchBot({nextScan:Date.now()+this.store.botConfig().interval*60000});
-      const note=mailboxPaused?' Сбор почты IMAP приостановлен на время доступа участников.':'';
+      const note=mailboxPaused?' Mailbox collection IMAP paused while members have access.':'';
       completed=true;
-      return `Проверка завершена. Новых совпадений в очереди: ${total}. Ошибок источников: ${errors}. Подробности: /status${note}`;
+      return `Scan complete. New matches queued: ${total}. Source errors: ${errors}. Details: /status${note}`;
     }finally{this.busy=false;metrics.endScan(completed);}
   }
   async deliverDigest(config, now=new Date()) {
@@ -138,7 +138,7 @@ export class Engine {
         await this.delivery.run(user,clock);
       } catch {
         this.store.metrics.deliveryErrors++;
-        console.error('Ошибка обработки персональной очереди.');
+        console.error('Personal queue error.');
       }
     });
     const batch=Promise.all(tasks);
@@ -159,7 +159,7 @@ export class Engine {
 export function safeError(e) {
   // Never log raw network errors, URLs containing credentials, or email contents.
   const msg=String(e?.message||'');
-  if(msg==='IMAP доступен только владельцу в личном режиме') return msg;
-  if(/^(HTTP \d|robots\.txt|Не удалось проверить|0 распознанных|IMAP_\w+ не задан|Неожиданный формат|Слишком много|Письмо более|Ответ источника|Хост не разрешён|Непубличный)/.test(msg)) return msg.slice(0,180);
-  return 'Ошибка подключения, авторизации или формата. Проверьте настройки источника.';
+  if(msg==='IMAP available only to the owner in single-user mode') return msg;
+  if(/^(HTTP \d|robots\.txt|Unable to verify|0 recognized|IMAP_\w+ missing|Unexpected format|Too many|Message exceeds|Source response|Host not allowed|Non-public)/.test(msg)) return msg.slice(0,180);
+  return 'Connection, authentication or format error. Check source settings.';
 }
