@@ -15,6 +15,12 @@ export function createMonitoringRepository(db,path) {
     JOIN jobs j ON j.id=n.job_id AND (j.owner_id IS NULL OR j.owner_id=n.user_id)
     WHERE u.role IN ('owner','member') GROUP BY n.user_id ORDER BY oldest`);
   const bytes = db.prepare('SELECT page_count * page_size AS n FROM pragma_page_count,pragma_page_size');
+  const audience = db.prepare(`WITH chats AS (
+    SELECT (u.role='owner' OR json_extract(s.data,'$.deliveryEnabled')=1) AS enabled,
+      coalesce(json_extract(s.data,'$.paused'),0) AS paused
+    FROM users u JOIN user_settings s USING(user_id) WHERE u.role IN ('owner','member')
+  ) SELECT count(*) AS registered, count(*) FILTER (WHERE enabled) AS subscribed,
+    count(*) FILTER (WHERE enabled AND NOT paused) AS unpaused FROM chats`);
   return (botId,currentId)=>{
     const rows = notices.all();
     let wal = null;
@@ -24,6 +30,7 @@ export function createMonitoringRepository(db,path) {
     }
     return {
       bytes:bytes.get().n, wal,
+      audience:{...audience.get()},
       commands:commands.all(botId??null,currentId??null),
       notices:rows.map(({n,oldest})=>({n,oldest})),
       paused:rows.reduce((sum,row)=>sum+(row.paused ? row.n : 0),0),

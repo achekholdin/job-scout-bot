@@ -100,6 +100,7 @@ async function exercise(store) {
   assert.equal(data.deliveryErrors,1);
   assert.equal(blockedAttempts,1);
   assert.equal(after.paused,perChat);
+  assert.deepEqual(after.audience,{registered:100,subscribed:100,unpaused:99,answered:100,notified:99,both:99});
   assert.equal(after.notices.length,1);
   assert.equal(store.forUser(blocked).config().deliveryError,'blocked');
   assert.equal(after.commands.length,0);
@@ -111,7 +112,7 @@ async function exercise(store) {
   }
   console.log(JSON.stringify({
     node:process.version,chats:ids.length,jobs:catalog.length+arrivals.length,
-    distinct,pendingBefore:quiet.notices.length*perChat,pausedAfter:after.paused,
+    distinct,audience:after.audience,pendingBefore:quiet.notices.length*perChat,pausedAfter:after.paused,
     commandsMs:data.commands,notificationsMs:data.instant,drainMs:Math.round(drainMs),
     scansMs:data.scans,loopMs:data.loop,writeWaitMs:data.writeWait,writeDurationMs:data.writeDuration,
     aiTimeouts:data.aiErrors,blockedAttempts,rssMiB:Math.round(data.rss/1048576),

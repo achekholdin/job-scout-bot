@@ -20,6 +20,35 @@ class Timings {
 }
 
 export class PilotMetrics {
+  // UserStore objects last until revocation. Weak sets cannot retain a
+  // revoked chat or reveal its ID in the aggregate report.
+  #answered = new WeakSet();
+  #notified = new WeakSet();
+
+  confirmReply(user,ms) {
+    this.commands.record(ms);
+    this.#answered.add(user);
+  }
+
+  confirmDelivery(user,jobs,daily) {
+    const now = Date.now();
+    const timing = daily ? this.daily : this.instant;
+    for (const job of jobs) timing.record(now-job.queuedAt);
+    this.#notified.add(user);
+  }
+
+  participation(users) {
+    let answered = 0, notified = 0, both = 0;
+    for (const user of users) {
+      const reply = this.#answered.has(user);
+      const notice = this.#notified.has(user);
+      if (reply) answered++;
+      if (notice) notified++;
+      if (reply && notice) both++;
+    }
+    return {answered,notified,both};
+  }
+
   started = performance.now();
   cpu = process.cpuUsage();
   commands = new Timings();
@@ -100,6 +129,7 @@ const fraction = (n,total)=>total ? `${n}/${total} (${Math.round(n/total*100)}%)
 
 export function metricsReport(data,queues,now=Date.now()) {
   const {source,telegram} = data;
+  const {registered,subscribed,unpaused,answered,notified,both} = queues.audience;
   const backlog = rows=>{
     const count = rows.reduce((sum,row)=>sum+row.n,0);
     const largest = rows.reduce((max,row)=>Math.max(max,row.n),0);
@@ -107,6 +137,9 @@ export function metricsReport(data,queues,now=Date.now()) {
   };
   return [
     `Мониторинг · с запуска ${duration(data.elapsed)}`,
+    '', 'Чаты с доступом, включая владельца',
+    `Всего — ${registered} · с подпиской — ${subscribed} · без паузы — ${unpaused}`,
+    `С запуска получили ответ — ${answered} · вакансии — ${notified} · оба вида — ${both}`,
     '', 'Сейчас в очередях',
     'Команды и ответы — '+backlog(queues.commands),
     'Вакансии — '+backlog(queues.notices),

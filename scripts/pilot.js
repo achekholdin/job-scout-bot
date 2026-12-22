@@ -122,9 +122,11 @@ try {
   assert.equal(result.commands.count,20);
   assert.equal(result.scans.count,2);
   assert.equal(result.source.errors+result.commandErrors+result.deliveryErrors,0);
-  assert.equal(store.queueSnapshot('123').commands.length,0);
+  const finalQueues = store.queueSnapshot('123');
+  assert.equal(finalQueues.commands.length,0);
+  assert.equal(finalQueues.audience.both,ids.length);
   console.log(JSON.stringify({node:process.version,chats:ids.length,jobs:jobs.length,...timings,
-    quiet,duringDelivery,after,drainMs,noticeMs:result.instant,loopMs:result.loop,
+    quiet,duringDelivery,after,audience:finalQueues.audience,drainMs,noticeMs:result.instant,loopMs:result.loop,
     writeWaitMs:result.writeWait,writeDurationMs:result.writeDuration,writeStartErrors:result.writeStartErrors,
     confirmedReplies:result.commands.count,commandErrors:result.commandErrors,deliveryErrors:result.deliveryErrors,
     rssMiB:Math.round(metrics.rss/1048576),sqliteMiB:Math.round(queues.bytes/1048576*10)/10}));

@@ -135,7 +135,11 @@ export class Store extends UserStore {
 
   get backupPath() { return this.#repos.backupPath; }
   close() { this.metrics.stop(); this.#repos.close(); }
-  queueSnapshot(botId,currentId) { return this.#repos.monitoring(botId,currentId); }
+  queueSnapshot(botId,currentId) {
+    const snapshot = this.#repos.monitoring(botId,currentId);
+    Object.assign(snapshot.audience,this.metrics.participation([this,...this.#members.values()]));
+    return snapshot;
+  }
 
   botConfig() { return this.#repos.settings.botConfig(); }
   get updates() { return this.#repos.updates; }

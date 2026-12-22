@@ -79,7 +79,7 @@ export class UpdateProcessor {
     try {
       confirmReply(plan,result);
       const done=await user.withDialog(user.userId,session=>this.repo.confirm(sending,plan,session));
-      if (done) this.store.metrics.commands.record(Date.now()-row.created);
+      if (done) this.store.metrics.confirmReply(user,Date.now()-row.created);
     } catch {
       // Telegram already accepted the reply. A local write failure must
       // never put that message back on the wire.

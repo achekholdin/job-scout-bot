@@ -59,9 +59,7 @@ export class Delivery {
       return false;
     }
     if (!lease.finish(ids, 'sent', {deliveryError:null, ...changes})) return false;
-    const timing=changes.digestBatch ? this.store.metrics.daily : this.store.metrics.instant;
-    const now=Date.now();
-    for (const job of jobs) timing.record(now-job.queuedAt);
+    this.store.metrics.confirmDelivery(user,jobs,changes.digestBatch);
     return true;
   }
 

@@ -97,6 +97,26 @@ test('metrics exclude their own request and do not expose personal data or grant
   assert.doesNotMatch(sent.at(-1).text,/Мониторинг|SQLite/);
 });
 
+test('pilot counts distinct active chats, forgets revoked access and separates paused subscriptions',async t=>{
+  const {store,worker,step,ingest,engine}=setup(t);
+  const audience=()=>store.queueSnapshot('123').audience;
+  store.allow('77');
+  store.allow('88');
+  const member=store.forUser('77');
+  member.configureDelivery({quiet:'off'});
+  worker.receive([message(1,'/version',77),message(2,'/version',77),message(3,'/version',88)]);
+  for(let i=0;i<4;i++) await step();
+  ingest([vacancy(1),vacancy(2)]);
+  await engine.deliver();
+  member.patch({paused:true});
+  assert.deepEqual(audience(),{registered:3,subscribed:2,unpaused:1,answered:2,notified:2,both:1});
+  store.revoke('77');
+  assert.deepEqual(audience(),{registered:2,subscribed:1,unpaused:1,answered:1,notified:1,both:0});
+  store.allow('77');
+  store.forUser('77').configureDelivery({quiet:'off'});
+  assert.deepEqual(audience(),{registered:3,subscribed:2,unpaused:2,answered:1,notified:1,both:0});
+});
+
 test('only the final confirmed part of a command measures latency, including retry time',async t=>{
   const {store,tg,worker,step}=setup(t);
   let now=Date.now();
@@ -155,6 +175,7 @@ test('unknown delivery outcomes are not recorded as successful confirmations',as
   await engine.deliver();
   assert.equal(store.metrics.deliveryErrors,1);
   assert.equal(store.metrics.instant.count,0);
+  assert.equal(store.queueSnapshot('123').audience.notified,0);
   assert.deepEqual(store.queueSnapshot('123').notices,[]);
   assert.equal(store.uncertainCount(),1);
 });
