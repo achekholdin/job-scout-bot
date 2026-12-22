@@ -16,8 +16,16 @@ const owner = ids[0], blocked = ids.at(-1);
 const makeJob = (title,i)=>normalizeJob({
   title:title+' '+i,url:'https://example.org/'+i,description:'SQL API Python',
 });
-const catalog = Array.from({length:1000},(_,i)=>makeJob('Architect',i));
-const arrivals = [1000,1001,1002].map(i=>makeJob('QA Engineer',i));
+const distinct = process.argv.includes('--distinct');
+const perChat = 3;
+const arrivals = Array.from({length:distinct ? perChat*ids.length : perChat},(_,i)=>{
+  const team = distinct ? ' Team'+ids[Math.floor(i/perChat)] : '';
+  return makeJob('QA Engineer'+team,1000+i);
+});
+const catalog = Array.from({length:1003-arrivals.length},(_,i)=>makeJob('Architect',i));
+const expected = new Map(ids.map((id,i)=>[id,(distinct
+  ? arrivals.slice(i*perChat,(i+1)*perChat)
+  : arrivals).map(job=>job.title).sort()]));
 const dir = mkdtempSync(join(tmpdir(),'job-scout-load-'));
 process.env.OLLAMA_URL = 'http://127.0.0.1:11434';
 
@@ -29,7 +37,7 @@ async function exercise(store) {
     if (id!==owner) store.allow(id);
     const user = store.forUser(id);
     const search = user.all('searches')[0];
-    user.put('searches',search.id,{...search,scope:'all',keywords:['Engineer']});
+    user.put('searches',search.id,{...search,scope:'all',keywords:[distinct?'Team'+id:'Engineer']});
     user.configureDelivery({timezone:'UTC',quiet:utc(-1)+'-'+utc(2)});
   }
   store.patch({ai:true,profile:'Synthetic QA profile'});
@@ -42,7 +50,7 @@ async function exercise(store) {
       throw Object.assign(Error('blocked'),{status:403});
     }
     if (id===owner) assert.match(text,/ИИ временно/);
-    notices.get(id).push(text.match(/QA Engineer \d+/)?.[0]);
+    notices.get(id).push(text.match(/QA Engineer(?: Team\d+)? \d+/)?.[0]);
   }},async()=>{
     if (++scans===2) await delay(1500);
     return {jobs:[...catalog,...arrivals],complete:true};
@@ -51,7 +59,7 @@ async function exercise(store) {
     timeoutMs:1000,fetcher:()=>new Promise(()=>{}),
   });
   const telegram = {async send(id,text) {
-    assert.match(text,/QA Engineer/);
+    assert.deepEqual(text.match(/QA Engineer(?: Team\d+)? \d+/g)?.sort(),expected.get(id));
     assert.ok(!replies.has(id));
     replies.add(id);
     return {message_id:1};
@@ -62,7 +70,7 @@ async function exercise(store) {
   await engine.deliver();
   const quiet = store.queueSnapshot('123');
   assert.equal(quiet.notices.length,ids.length);
-  assert.ok(quiet.notices.every(row=>row.n===arrivals.length));
+  assert.ok(quiet.notices.every(row=>row.n===perChat));
   assert.equal(blockedAttempts,0);
   for (const user of store.recipients()) user.configureDelivery({quiet:'off'});
   const started = performance.now();
@@ -91,20 +99,19 @@ async function exercise(store) {
   assert.equal(data.ai.count,1);
   assert.equal(data.deliveryErrors,1);
   assert.equal(blockedAttempts,1);
-  assert.equal(after.paused,arrivals.length);
+  assert.equal(after.paused,perChat);
   assert.equal(after.notices.length,1);
   assert.equal(store.forUser(blocked).config().deliveryError,'blocked');
   assert.equal(after.commands.length,0);
   assert.equal(data.commands.count,ids.length);
-  assert.equal(data.instant.count,(ids.length-1)*arrivals.length);
-  const expected = arrivals.map(job=>job.title).sort();
+  assert.equal(data.instant.count,(ids.length-1)*perChat);
   for (const id of ids) {
     assert.ok(replies.has(id));
-    assert.deepEqual(notices.get(id).sort(),id===blocked?[]:expected);
+    assert.deepEqual(notices.get(id).sort(),id===blocked?[]:expected.get(id));
   }
   console.log(JSON.stringify({
     node:process.version,chats:ids.length,jobs:catalog.length+arrivals.length,
-    pendingBefore:quiet.notices.length*arrivals.length,pausedAfter:after.paused,
+    distinct,pendingBefore:quiet.notices.length*perChat,pausedAfter:after.paused,
     commandsMs:data.commands,notificationsMs:data.instant,drainMs:Math.round(drainMs),
     scansMs:data.scans,loopMs:data.loop,writeWaitMs:data.writeWait,writeDurationMs:data.writeDuration,
     aiTimeouts:data.aiErrors,blockedAttempts,rssMiB:Math.round(data.rss/1048576),
