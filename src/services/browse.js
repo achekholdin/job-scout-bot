@@ -1,4 +1,4 @@
-import {countries,pay,mode,fitLabel,state,when,words,reasonText} from './listing.js';
+import {accessLabel,countries,pay,mode,fitLabel,state,when,words,reasonText} from './listing.js';
 import {score} from './score.js';
 import {evaluate} from '../core.js';
 import {tr} from './i18n.js';
@@ -108,7 +108,7 @@ export function results(ui,args){
       prefs.source!==false&&prefs.density==='detailed'&&j.source,
       result?.kind==='incomplete'&&reasonText(result.reasons,lang)].filter(Boolean).join(' · ');
     const company=[clip(j.company,34),!compact&&clip(j.location,30)].filter(Boolean).join(' · ');
-    const details=[company,clip(countries(j,lang),85),offer].filter(Boolean).join(' · ');
+    const details=[accessLabel(j,config.career?.country||search?.remoteFrom,lang),company,clip(countries(j,lang),85),offer].filter(Boolean).join(' · ');
     items.push(number+'. '+badges+clip(j.title,compact?55:90)+'\n'+clip(details,size>5?230:compact?185:380));
     buttons.push(key(String(number),'job show '+id));
   }

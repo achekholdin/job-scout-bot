@@ -25,8 +25,7 @@ export function card(ui,job,page,action,notice,searchId){
   };
   const title='🔎 '+job.title;
   const employer=[job.company,job.location,mode(job,lang)].filter(Boolean).join(' · ');
-  const country=[proof.access,countries(job,lang),
-    !config.career?.country&&job.remoteCountries?.length&&say('Check your country · /career country','Уточните страну в профиле · /career country','Проверете държавата в профила · /career country')].filter(Boolean).join('\n');
+  const country=[proof.access,countries(job,lang)].filter(Boolean).join('\n');
   const salary=pay(job.salary,lang)||say('Salary not listed','Зарплата не указана','Заплата не е посочена');
   const source=[job.source,job.lastSeenAt&&say('Last seen ','Проверено ','Проверено ')+when(job.lastSeenAt,config)].filter(Boolean).join(' · ');
   const heading=lines([title,employer,country,salary]);

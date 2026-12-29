@@ -76,17 +76,24 @@ export function remoteEligibility(job, country) {
   if (job.mode && job.mode !== 'unknown' && job.mode !== 'remote') return false;
   if (job.mode !== 'remote'&&!job.remoteCountries?.length) return null;
   const countries=(job.remoteCountries||[]).map(norm).filter(Boolean);
+  const eu=eeaCodes.includes(country)&&!['IS','LI','NO'].includes(country);
   if (countries.length) {
     const aliases=[country,...countryNames.map(display=>display.of(country))].map(norm);
-    return countries.some(value=>aliases.includes(value));
+    if(countries.some(value=>aliases.includes(value))) return true;
+    if(countries.some(v=>['worldwide','global'].includes(v))) return true;
+    if((eu&&countries.some(v=>['eu','european union'].includes(v)))||
+      (eeaCodes.includes(country)&&countries.includes('eea'))) return true;
+    if(countries.some(v=>['emea','europe','european time zones'].includes(v))) return null;
+    return false;
   }
-  const text=`${job.title} ${job.location} ${job.description || ''}`;
-  if (/\bUS\s+[Oo][Nn][Ll][Yy]\b/.test(text)||/\b(?:USA|United States)\s+only\b/i.test(text)) return country==='US';
-  if (/\b(?:UK|United Kingdom)\s+only\b/i.test(text)) return country==='GB';
-  if (/\bEEA\s+only\b/i.test(text)) return eeaCodes.includes(country);
-  if (/\bEU\s+only\b/i.test(text)) return eeaCodes.includes(country)&&!['IS','LI','NO'].includes(country);
-  if (/\b(?:remote worldwide|work from anywhere in the world|worldwide remote)\b/i.test(text)) return true;
-  return null;
+  const text=[job.title,job.location,job.description].filter(Boolean).join('\n');
+  const decisions=[];
+  if (/\bUS[ -]+[Oo][Nn][Ll][Yy]\b/.test(text)||/\b(?:USA|United States)[ -]+only\b/i.test(text)) decisions.push(country==='US');
+  if (/\b(?:UK|United Kingdom)[ -]+only\b/i.test(text)) decisions.push(country==='GB');
+  if (/\bEEA[ -]+only\b/i.test(text)) decisions.push(eeaCodes.includes(country));
+  if (/\bEU[ -]+only\b/i.test(text)) decisions.push(eu);
+  if (/\b(?:remote worldwide|work from anywhere in the world|worldwide remote)\b/i.test(text)) decisions.push(true);
+  return new Set(decisions).size===1?decisions[0]:null;
 }
 
 export function mobilitySupport(description) {

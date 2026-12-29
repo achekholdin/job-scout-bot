@@ -54,3 +54,12 @@ test('heading extraction retains source evidence, handles late requirements and 
   assert.deepEqual(sections('Unstructured text'),[]);
   assert.match(changes([{field:'salary',before:{min:100},after:{min:200}}],'ru'),/от 100 → от 200/);
 });
+
+import {accessLabel} from '../src/services/listing.js';
+test('regional eligibility respects EU, EEA, ambiguous regions and contradictory text',()=>{
+ const j={title:'QA',mode:'remote',location:'Sofia'};
+ for(const [code,country,expected] of [['EU','BG','confirmed'],['EEA','NO','confirmed'],['EU','NO','restricted'],['EMEA','BG','Check']])
+   assert.ok(accessLabel({...j,remoteCountries:[code]},country).includes(expected));
+ assert.match(accessLabel({...j,description:'Remote worldwide. US only'},'BG'),/Check/);
+ assert.equal(score({...j,remoteCountries:['DE']},{location:'Sofia'}).criteria[0].value,null);
+});

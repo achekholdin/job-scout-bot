@@ -1,5 +1,5 @@
-import {phrase,remoteEligibility} from '../core.js';
-import {words,fitLabel,pay} from './listing.js';
+import {phrase} from '../core.js';
+import {words,fitLabel,pay,accessLabel} from './listing.js';
 import {tr} from './i18n.js';
 const groups=[
   ['Requirements','Требования','Изисквания','must have','qualifications','what you bring'],
@@ -32,11 +32,7 @@ export function evidence(j,config,fit){
   const required=[...new Set([...(p.skills||[]),...(p.required||[])])];
   const found=required.filter(s=>phrase(j.title+' '+(j.description||''),s));
   const missing=required.filter(s=>!found.includes(s));
-  const eligibility=p.country&&j.mode==='remote'?remoteEligibility(j,p.country):undefined;
-  const access=eligibility===undefined?'':p.country+' · '+(eligibility===true?
-    say('Remote confirmed','Удалёнка подтверждена','Дистанционната работа е потвърдена'):
-    eligibility===false?say('Remote restricted','Есть ограничение','Има ограничение'):
-    say('Check eligibility','Уточните доступность','Проверете достъпността'));
+  const access=accessLabel(j,p.country,lang);
   const [amount,currency,period,kind]=(p.minimum||p.desired||'').split(' ');
   const detail=[fitLabel(fit,lang),access,
     found.length&&say('Mentioned','Упомянуты','Споменати')+' · '+found.join(', '),

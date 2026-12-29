@@ -24,7 +24,13 @@ export function score(job,p={}){
     const found=p.skills.filter(s=>phrase(body,s));
     add('Skills '+found.join(', '),25,job.description||found.length?found.length/p.skills.length:null);
   }
-  if(p.location||p.regions?.length) add('Location',15,job.location?any(job.location,[p.location,...(p.regions||[])].filter(Boolean)):null);
+  if(p.location||p.regions?.length){
+    const from=job.mode==='remote'||job.remoteCountries?.length;
+    const location=from&& (p.country||job.remoteCountries?.length)
+      ? (p.country?remoteEligibility(job,p.country):null)
+      : job.location?any(job.location,[p.location,...(p.regions||[])].filter(Boolean)):null;
+    add('Location',15,location);
+  }
   if(p.mode?.length) add('Format',10,job.mode&&job.mode!=='unknown'?any(job.mode,p.mode):null);
   if(p.level?.length) add('Level',10,job.level?any(job.level,p.level):null);
   if(p.languages?.length) add('Languages',5,job.description?any(job.description,p.languages):null);

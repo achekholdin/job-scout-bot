@@ -1,5 +1,5 @@
 import {localMarkup,localText,tr} from './i18n.js';
-import {pay,countries,fitLabel,mode,linkFor,words,reasonText} from './listing.js';
+import {accessLabel,pay,countries,fitLabel,mode,linkFor,words,reasonText} from './listing.js';
 import {score,fits} from './score.js';
 import { matches, evaluate, quietNow, sleep, norm } from '../core.js';
 import { AssessmentService } from '../ai.js';
@@ -96,7 +96,7 @@ export class Delivery {
         ['title','location','description'].every(key => job[key] === current[key]);
       const reasons = reasonText(evaluate(current,hits[0]).reasons,config.language);
       const text = jobMessage(current,hits.map(search => search.name),
-        [fitLabel(score(current,config.career),config.language),reasons, sameInput && ai].filter(Boolean).join('\n'),false,config.language);
+        [accessLabel(current,config.career?.country||hits[0].remoteFrom,config.language),fitLabel(score(current,config.career),config.language),reasons, sameInput && ai].filter(Boolean).join('\n'),false,config.language);
       const actions=jobActions(current,user.marks(current.id));
       // The short original URL is already present in the message.
       actions.inline_keyboard=actions.inline_keyboard.filter(row=>!row[0].url);
@@ -137,7 +137,7 @@ export class Delivery {
         const names = hits.map(s=>s.name).join(', ').slice(0,160);
         const link=linkFor(job,160)||words(config.language,'See card','См. карточку','Виж обявата');
         const fit=score(job,config.career);
-        const info=[job.company?.slice(0,40),pay(job.salary,config.language),countries(job,config.language),fitLabel(fit,config.language),job.location,mode(job,config.language)].filter(Boolean).join(' · ');
+        const info=[accessLabel(job,config.career?.country,config.language),job.company?.slice(0,40),pay(job.salary,config.language),countries(job,config.language),fitLabel(fit,config.language),job.location,mode(job,config.language)].filter(Boolean).join(' · ');
         const item = `\n\n${jobs.length+1}. ${job.title.slice(0,100)}${label}\n${info.slice(0,320)}\n${names.slice(0,80)}\n${link}`;
         if (text.length + item.length > 3900 && jobs.length) break;
         text += item;

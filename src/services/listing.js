@@ -1,3 +1,4 @@
+import {remoteEligibility} from '../core.js';
 import {tr} from './i18n.js';
 import {freshness} from './freshness.js';
 
@@ -16,6 +17,15 @@ export function pay(s,lang='en'){
 }
 export function linkFor(j,limit=1024){
   return [j.applyUrl,j.url].find(url=>url?.startsWith('https://')&&url.length<=limit);
+}
+export function accessLabel(job,country,lang='en'){
+  if(job.mode!=='remote'&&!job.remoteCountries?.length) return '';
+  if(!country) return job.remoteCountries?.length?words(lang,'Set country · /career country','Укажите страну · /career country','Изберете държава · /career country'):'';
+  const allowed=remoteEligibility(job,country);
+  return country+' · '+(allowed===true?
+    words(lang,'Remote confirmed','Удалёнка подтверждена','Дистанционната работа е потвърдена'):
+    allowed===false?words(lang,'Remote restricted','Есть ограничение','Има ограничение'):
+    words(lang,'Check eligibility','Уточните доступность','Проверете достъпността'));
 }
 export function countries(j,lang='en'){
   if(j.remoteCountries?.length){
@@ -53,5 +63,5 @@ export function reasonText(reasons,lang){
 }
 export function fitLabel(fit,lang){
   if(!fit.label) return '';
-  return fit.label.replace('% match',words(lang,'% match','% совпадения','% съвпадение')).replace('% data',words(lang,'% data','% данных','% данни'));
+  return fit.label.replace('% match',words(lang,'% match','% совпадения','% съвпадение')).replace('% data',words(lang,'% criteria assessed','% критериев оценено','% оценени критерии'));
 }
