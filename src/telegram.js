@@ -19,7 +19,7 @@ export class Telegram {
     if(method==='getUpdates') this.pollController=new AbortController();
     const timeout=AbortSignal.timeout(method==='getUpdates'?40000:20000);
     const signal=method==='getUpdates'?AbortSignal.any([timeout,this.pollController.signal]):timeout;
-    try {r=await this.fetcher(`https://api.telegram.org/bot${this.token}/${method}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});}
+    try {r=await this.fetcher(`https://api.telegram.org/bot${this.token}/${method}`,{method:'POST',...(data instanceof FormData?{body:data}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),signal});}
     catch {throw Object.assign(Error('Telegram: network error or timeout'),{uncertain:true});}
     let body;try{body=await r.json();}catch{throw Object.assign(Error('Telegram: invalid response'),{uncertain:true});}
     if(!body.ok) {
@@ -27,6 +27,12 @@ export class Telegram {
       throw Object.assign(Error(`Telegram API ${status}`),{status,retryAfter:body.parameters?.retry_after});
     }
     return body.result;
+  }
+  document(chat,{name,content,type}) {
+    const body=new FormData();
+    body.append('chat_id',String(chat));
+    body.append('document',new Blob([content],{type}),name);
+    return this.call('sendDocument',body);
   }
   abortPolling() {this.pollController?.abort();}
   send(chat,text,markup) {return this.call('sendMessage',{chat_id:chat,text:text.slice(0,4000),link_preview_options:{is_disabled:true},...(markup?{reply_markup:markup}:{})});}
@@ -37,7 +43,7 @@ const personalRows=[
   [key('Saved jobs','saved'),key('Applications','track')],
   [key('Searches','filters'),key('Create search','setup')],
   [key('My week','weekly'),key('Excluded companies','companies')],
-  [key('Followed companies','follow')],
+  [key('Followed companies','follow'),key('Calendar','calendar')],
   [key('My profile','career'),key('Folders','folder')],
   [key('Notifications','notifications'),key('Help','help')],
 ];

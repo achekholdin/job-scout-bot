@@ -64,8 +64,15 @@ class UserStore {
   application(id) { return this.#scope.activity.application(id); }
   updateApplication(id,changes) {
     const repos=this.#scope;
-    return repos.transaction(()=>repos.activity.update(id,changes));
+    return repos.transaction(()=>{
+      if(changes.stage&&this.config().autoFollow&&['interview','technical','final'].includes(changes.stage))
+        changes={due:Date.now()+3*86400000,...changes};
+      repos.activity.update(id,changes);
+    });
   }
+  meeting(id,event){const r=this.#scope;return r.transaction(()=>r.activity.meeting(id,event));}
+  meetings(){return this.#scope.activity.meetings();}
+  freshApplication(id){const r=this.#scope;return r.transaction(()=>r.activity.fresh(id));}
   applicationCounts() { return this.#scope.activity.counts(); }
   applicationList(stage,page) { return this.#scope.activity.list(stage,page); }
   weeklyStats() { return this.#scope.activity.week(); }
@@ -80,7 +87,15 @@ class UserStore {
   marks(id) { return this.#scope.jobs.marks(id); }
   getJob(id) { return this.#scope.jobs.get(id); }
   usage() { return this.#scope.usage.status(this.role==='owner'?'ai':'catalog'); }
-  setJobAction(id, state) { return this.#scope.jobs.setAction(id, state); }
+  setJobAction(id,state){
+    const r=this.#scope;
+    if(state!=='applied'||!this.config().autoFollow||this.application(id)) return r.jobs.setAction(id,state);
+    return r.transaction(()=>{
+      if(!r.jobs.setAction(id,state)) return false;
+      if(r.activity.application(id).stage==='sent') r.activity.update(id,{due:Date.now()+7*86400000});
+      return true;
+    });
+  }
   hideReason(id, reason) { return this.#scope.jobs.hideReason(id, reason); }
   trackedJobs(state, page, size) { return this.#scope.jobs.tracked(state, page, size); }
   configureDelivery(changes) {

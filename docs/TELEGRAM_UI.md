@@ -70,3 +70,8 @@ Create folders with /folder create NAME. Use Folders on a card to toggle members
 ## 3.0.27 · company-tracking
 
 Follow company creates a regular exact-company search in your catalog. Adjust or remove it via Searches. /follow on enables change alerts for saved jobs, /follow off disables them. Matching publication links share a card. Similar jobs shows separate same-company title matches for manual comparison.
+
+
+## 3.0.28 · application-crm
+
+Applications now include screening, technical and final interviews, assignments and outcomes. Start over requires confirmation and clears previous application details. Schedule interview provides a command with an explicit UTC offset and duration. One upcoming meeting per application. /calendar export downloads ICS. Reminders are scheduled 24 hours and one hour before the meeting when still in the future. /calendar auto on sets follow-ups seven days after marking applied and three days after entering an interview stage. Notification settings apply.

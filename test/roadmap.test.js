@@ -102,3 +102,21 @@ test('company search is exact and only opted-in savers get updates',t=>{
   db.setJobAction(job().id,'unsave');
   assert.ok(!db.dueReminder());
 });
+
+import {ics,calendar} from '../src/services/calendar.js';
+test('meetings, automatic reminders and clean application restart',t=>{
+  const {db,ingest}=setup(t);
+  ingest([job()]);
+  const id=job().id;
+  db.patch({autoFollow:true});
+  db.setJobAction(id,'applied');
+  assert.ok(db.application(id).due>Date.now());
+  calendar({store:db,replies:{send(){}}},'add '+id+' 2099-01-21T14:00+02:00 45 Demo');
+  assert.match(ics(db.meetings()),/DTEND:20990121T124500Z/);
+  db.updateApplication(id,{stage:'declined',note:'old'});
+  assert.equal(db.meetings().length,0);
+  assert.throws(()=>db.updateApplication(id,{due:Date.now()}));
+  db.freshApplication(id);
+  assert.equal(db.application(id).note,null);
+  assert.equal(db.application(id).stage,'sent');
+});

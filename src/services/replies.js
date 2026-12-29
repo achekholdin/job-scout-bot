@@ -10,12 +10,17 @@ export class Replies {
     return {message_id:id};
   }
 
+  document(name,content,type='text/plain'){
+    this.items.push({document:{name,content,type}});
+  }
+
   edit(messageId, text, markup) {
     this.items.push({edit:messageId, text, markup});
   }
 }
 
 export function sendReply(tg, userId, item) {
+  if(item.document) return tg.document(userId,item.document);
   if (item.edit) return tg.call('editMessageText', {
     chat_id:userId, message_id:item.edit, text:item.text, reply_markup:item.markup,
   });

@@ -22,6 +22,10 @@ export function createActivity(db) {
           WHERE user_id=OLD.user_id AND job_id=OLD.job_id;
       END;
   `);
+  const terminal=['archived','rejected','withdrawn','accepted','declined','silent'];
+  db.exec(`CREATE TRIGGER IF NOT EXISTS remove_meetings AFTER DELETE ON job_marks WHEN OLD.state='applied' BEGIN
+      DELETE FROM job_tasks WHERE user_id=OLD.user_id AND job_id=OLD.job_id AND kind LIKE 'meeting%';
+    END;`);
   const marks=`FROM job_marks m JOIN jobs j ON j.id=m.job_id
     LEFT JOIN application_details a ON a.user_id=m.user_id AND a.job_id=m.job_id
     WHERE m.user_id=? AND (j.owner_id IS NULL OR j.owner_id=m.user_id)`;
@@ -47,16 +51,36 @@ export function createActivity(db) {
       const old=application(id);
       if(!old) throw Error('Mark this job as applied first.');
       const next={...old,...changes};
-      if(changes.due && ['archived','rejected'].includes(next.stage)) throw Error('Reopen the application before scheduling a reminder.');
+      if(changes.due && terminal.includes(next.stage)) throw Error('Reopen the application before scheduling a reminder.');
       if(next.stage!==old.stage) {
         next.history=[...old.history,{stage:next.stage,at:Date.now()}];
-        if(['archived','rejected'].includes(next.stage)) next.due=null;
+        if(terminal.includes(next.stage)){next.due=null;meeting(id,null);}
       }
       if(next.due!==old.due) next.reminder=next.due?'pending':null;
       save.run(userId,id,next.stage,next.note||'',next.contact||'',JSON.stringify(next.history),next.due,next.reminder);
     }
+    function meeting(id,event){
+      const app=application(id);
+      if(!app||event&&terminal.includes(app.stage)) throw Error('Choose an open application.');
+      db.prepare("DELETE FROM job_tasks WHERE user_id=? AND job_id=? AND kind LIKE 'meeting%'").run(userId,id);
+      if(!event) return;
+      db.prepare("INSERT INTO job_tasks VALUES(?,?,'meeting',?,'event',?)").run(userId,id,event.start,JSON.stringify(event));
+      for(const hours of [24,1]){
+        const due=event.start-hours*3600000;
+        if(due>Date.now()) db.prepare("INSERT INTO job_tasks VALUES(?,?,?,?,'pending',?)")
+          .run(userId,id,'meeting'+hours,due,'Interview · '+new Date(event.start).toISOString());
+      }
+    }
     return {
-      application,update,
+      application,update,meeting,
+      meetings:()=>db.prepare(`SELECT i.job_id id,i.label,json_extract(j.data,'$.title') title
+        FROM job_tasks i JOIN jobs j ON i.job_id=j.id WHERE i.user_id=? AND (j.owner_id IS NULL OR j.owner_id=i.user_id)
+        AND i.kind='meeting' AND i.due>=? ORDER BY i.due`).all(userId,Date.now()).map(({label,...row})=>({...row,...JSON.parse(label)})),
+      fresh(id){
+        meeting(id,null);
+        db.prepare('DELETE FROM application_details WHERE user_id=? AND job_id=?').run(userId,id);
+        db.prepare("UPDATE job_marks SET updated=? WHERE user_id=? AND job_id=? AND state='applied'").run(Date.now(),userId,id);
+      },
       schedule(id,kind,due,label){
         if(!due) return db.prepare('DELETE FROM job_tasks WHERE user_id=? AND job_id=? AND kind=?').run(userId,id,kind);
         db.prepare("INSERT OR REPLACE INTO job_tasks VALUES(?,?,?,?,'pending',?)").run(userId,id,kind,due,label);

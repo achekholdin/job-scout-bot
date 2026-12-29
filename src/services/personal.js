@@ -3,7 +3,7 @@ import {defaultSearch,norm,phrase} from '../core.js';
 const button=(text,callback_data)=>({text,callback_data});
 const home=()=>button('Main menu','menu');
 const keyboard=(...rows)=>({inline_keyboard:rows});
-const stages={sent:'Sent',review:'In review',interview:'Interview',offer:'Offer',rejected:'Rejected',archived:'Archived'};
+const stages={sent:'Sent',review:'In review',interview:'Interview',offer:'Offer',rejected:'Rejected',archived:'Archived',screen:'Recruiter screening',technical:'Technical interview',assignment:'Test assignment',final:'Final interview',accepted:'Accepted',withdrawn:'Withdrawn',silent:'No response',declined:'Offer declined'};
 const stamp=(time,zone)=>new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:zone}).format(time);
 const size=5;
 const pageOf=value=>/^\d{1,6}$/.test(value)&&Number(value)>0?Number(value):1;
@@ -16,7 +16,7 @@ export function tracker(ui,args) {
     const total=Object.values(counts).reduce((a,b)=>a+b,0);
     const rows=Object.entries(stages).map(([key,title])=>button(title+' · '+(counts[key]||0),'track list '+key));
     return ui.showControls(total?'Applications · '+total:'No applications yet. Open a job and tap Mark applied after applying.',
-      keyboard([button('All applications','track list all')],rows.slice(0,2),rows.slice(2,4),rows.slice(4),
+      keyboard([button('All applications','track list all')],rows.slice(0,2),rows.slice(2,4),rows.slice(4,6),rows.slice(6,8),rows.slice(8,10),rows.slice(10,12),rows.slice(12),
         [button('Find jobs','find'),home()]));
   }
   if(id==='list') {
@@ -36,6 +36,11 @@ export function tracker(ui,args) {
   const track=(title,command='')=>button(title,'track '+id+' '+command);
   const back=ui.session.state?.trackBack||'track';
   const display=(text,rows)=>ui.showControls(text,keyboard(...rows),{trackBack:back});
+  if(action==='meeting') return display('Schedule or replace an interview with the date, UTC offset, minutes and details. Example:\n/calendar add '+id+' 2027-01-21T14:00+02:00 60 Technical interview',[[track('Back')]]);
+  if(action==='fresh'){
+    if(value!=='confirm') return display('Start over? This permanently clears the previous status history, note, contact and meeting.',[[track('Start new application','fresh confirm')],[track('Keep current application')]]);
+    store.freshApplication(id);
+  }
   if(action==='status') {
     if(!value) return display('Select the new status for '+job.title,
       [...Object.entries(stages).map(([k,label])=>[track(label,'status '+k)]),[track('Back'),home()]]);
@@ -71,6 +76,7 @@ export function tracker(ui,args) {
     item.due&&'Reminder: '+stamp(item.due,zone)+' · '+item.reminder,
     item.reminder==='pending'&&(!store.deliveryEnabled||store.config().paused)&&'Notifications are off or paused. Enable them to receive your reminder.'];
   return display(lines.filter(Boolean).join('\n'),[
+    [track('Schedule interview','meeting'),track('Start over','fresh')],
     [track('Change status','status'),track('History','history')],
     [track('Edit note','note'),track('Edit contact','contact')],
     [track('Reminder','remind'),button('View job','job show '+id)],
