@@ -145,3 +145,8 @@ Saved jobs links to folders and comparison. Removing a saved mark offers a choic
 ## 3.0.42 · application-agenda
 
 The interview picker uses your time zone and checks clock changes. Choose a day, time and duration and confirm. /calendar provides paged events and ICS export. /calendar add with an explicit UTC offset is still available for custom times and details. Application reset moved to Settings.
+
+
+## 3.0.43 · job-evidence
+
+Details prioritizes labelled requirements, responsibilities, optional skills, benefits and hiring steps. Excerpts retain the source language. Full description includes the entire stored text. Why this match distinguishes absent evidence from a confirmed conflict and shows the scoring components.

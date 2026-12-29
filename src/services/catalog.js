@@ -67,10 +67,10 @@ function refreshJob(jobs, id, enabled, seenAt) {
   if(previous){
     const changes=['salary','location','mode','title','description','active'].filter(f=>!isDeepStrictEqual(job[f],previous[f]));
     if(changes.length){
-      job.latestChange=changes.map(f=>['salary','location','mode'].includes(f)?
-        f+': '+JSON.stringify(previous[f]??'?')+' → '+JSON.stringify(job[f]??'?'):f==='active'?'reopened':f).join('\n').slice(0,900);
+      job.changes=changes.map(field=>['salary','location','mode'].includes(field)?
+        {field,before:previous[field],after:job[field]}:{field});
       jobs.notifyChange(id,seenAt,'Listing updated: '+changes.join(', '));
-    }else if(previous.latestChange) job.latestChange=previous.latestChange;
+    }else if(previous.changes) job.changes=previous.changes;
   }
   if(previous?.active===false) job.reopenedAt=seenAt;
   else if(previous?.reopenedAt) job.reopenedAt=previous.reopenedAt;

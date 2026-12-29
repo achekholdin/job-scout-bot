@@ -6,12 +6,13 @@ export function score(job,p={}){
   const avoid=(p.avoid||[]).filter(skill=>phrase(body,skill));
   const conflict=p.country&&job.mode==='remote'&&remoteEligibility(job,p.country)===false;
   const blocked=Boolean(gaps.length||avoid.length||conflict);
-  const lines=[];
+  const lines=[],criteria=[];
   if(conflict) lines.push('Remote unavailable from '+p.country);
   if(gaps.length) lines.push('Required skills not found: '+gaps.join(', '));
   if(avoid.length) lines.push('Avoid: '+avoid.join(', '));
   let total=0,known=0,points=0;
   function add(name,weight,value){
+    criteria.push({name:name.startsWith('Skills ')?'Skills':name.split(' · ')[0],weight,value});
     total+=weight;
     if(value!=null){known+=weight;points+=weight*Number(value);}
     lines.push(name+' · '+(value==null?'unknown':Math.round(weight*value)+'/'+weight));
@@ -35,7 +36,7 @@ export function score(job,p={}){
   }
   const value=total?Math.round(points*100/total):null;
   const label=conflict||job.active===false||value===null?'':value+'% match · '+Math.round(known*100/total)+'% data';
-  return {value,blocked,label,lines};
+  return {value,blocked,label,lines,criteria};
 }
 export function fits(result,minimum){
   return !result.blocked&&(!minimum||result.value>=minimum);

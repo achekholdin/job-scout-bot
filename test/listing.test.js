@@ -44,3 +44,13 @@ test('rejected edits rebind controls, ambiguous edits never resend',async()=>{
   await assert.rejects(sendReply(tg,1,item));
   assert.equal(sends,1);
 });
+
+import {sections,evidence,changes} from '../src/services/evidence.js';
+test('heading extraction retains source evidence, handles late requirements and separates optional skills',()=>{
+  const text='About the role: '+'X'.repeat(800)+'\nRequirements:\nJavaScript\nNice to have: SQL';
+  assert.deepEqual(sections(text,'ru').slice(0,2).map(b=>[b.label,b.body]),[['Требования','JavaScript'],['Будет плюсом','SQL']]);
+  const j={title:'QA',description:text},career={skills:['Java','SQL']};
+  assert.deepEqual(evidence(j,{career},score(j,career)).found,['SQL']);
+  assert.deepEqual(sections('Unstructured text'),[]);
+  assert.match(changes([{field:'salary',before:{min:100},after:{min:200}}],'ru'),/от 100 → от 200/);
+});

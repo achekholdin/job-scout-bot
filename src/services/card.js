@@ -1,7 +1,8 @@
 import {countries,pay,linkFor,mode,fitLabel,when,words,state} from './listing.js';
 import {score} from './score.js';
 import {evaluate} from '../core.js';
-import {tr} from './i18n.js';
+import {sections,clip,evidence,changes} from './evidence.js';
+import {temporary} from './quick.js';
 const key=(text,callback_data)=>({text,callback_data});
 const lines=items=>items.filter(Boolean).join('\n');
 export function card(ui,job,page,action,notice,searchId){
@@ -11,12 +12,14 @@ export function card(ui,job,page,action,notice,searchId){
   const applied=marks.includes('applied'),hidden=marks.includes('hidden'),saved=marks.includes('saved');
   const fit=score(job,config.career);
   const open=job.active!==false;
+  const proof=evidence(job,config,fit);
+  const blocks=sections(job.description,lang);
   const button=(text,cmd)=>key(text,'job '+cmd+' '+id);
   const back=button('View job','show');
   const show=(text,rows)=>ui.showControls(text,{inline_keyboard:rows},{browse:page});
   const title='🔎 '+job.title;
   const employer=[job.company,job.location,mode(job,lang)].filter(Boolean).join(' · ');
-  const country=countries(job,lang);
+  const country=proof.access||countries(job,lang);
   const salary=pay(job.salary,lang)||say('Salary not listed','Зарплата не указана','Заплата не е посочена');
   const source=[job.source,job.lastSeenAt&&say('Last seen ','Проверено ','Проверено ')+when(job.lastSeenAt,config)].filter(Boolean).join(' · ');
   const heading=lines([title,employer,country,salary]);
@@ -41,8 +44,8 @@ export function card(ui,job,page,action,notice,searchId){
   }
   if(action==='why'){
     const search=store.get('searches',page?.searchId||0);
-    const evaluation=search&&evaluate(job,{...search,enabled:true});
-    return show(lines([heading,fitLabel(fit,lang),...fit.lines,search?.name,evaluation?.reasons.join(' · ')]),[[key('My profile','career')],[back]]);
+    const evaluation=search&&evaluate(job,{...temporary(search,page?.filters),enabled:true});
+    return show(lines([heading,proof.detail,search?.name,evaluation?.reasons.join(' · ')]),[[key('My profile','career')],[back]]);
   }
   if(action==='details'||action.startsWith('full')){
     const num=Number(action.slice(4))||0;
@@ -55,8 +58,8 @@ export function card(ui,job,page,action,notice,searchId){
       if(nav.length) rows.push(nav);
       return show(lines([title,Array.from(desc).slice((num-1)*1650,num*1650).join('')]),[...rows,[back]]);
     }
-    if(desc.length>650) rows.push([button(say('Full description','Полное описание','Цялото описание'),'full1')]);
-    return show(lines([heading,job.level,job.employmentType,source,job.listedBy?.join(', '),job.latestChange,desc.slice(0,650), 'Mark applied records your application here. It does not send a résumé.']),[...rows,[why,more],[back]]);
+    if(desc.length>650||blocks.length) rows.push([button(say('Full description','Полное описание','Цялото описание'),'full1')]);
+    return show(lines([heading,job.level,job.employmentType,source,clip(job.listedBy?.join(', '),160),clip(changes(job.changes,lang),400),blocks.length?blocks.map(b=>b.label+'\n'+clip(b.body,245)).join('\n\n'):clip(desc,650), 'Mark applied records your application here. It does not send a résumé.']),[...rows,[why,more],[back]]);
   }
   const link=linkFor(job);
   const rows=[];
@@ -75,9 +78,9 @@ export function card(ui,job,page,action,notice,searchId){
   rows.push(nav);
   const search=store.get('searches',searchId||page?.searchId||0);
   const review=search&&evaluate(job,{...search,enabled:true});
-  const skills=(config.career?.skills||[]).filter(s=>job.description?.toLowerCase().includes(s.toLowerCase()));
+  const skills=proof.found;
   const text=lines([heading,review?.kind==='incomplete'&&review.reasons.join(' · '),open&&fitLabel(fit,lang),[job.level,job.employmentType].filter(Boolean).join(' · '),
-    skills.slice(0,5).join(' · '),job.description?.slice(0,145),state(job,lang)+' · '+source,
+    skills.slice(0,5).join(' · '),clip(blocks[0]?.body||job.description,145),state(job,lang)+' · '+source,
     job.publishedAt&&say('Published ','Опубликовано ','Публикувана ')+when(job.publishedAt,config),
     page&&((index+1)+' / '+page.ids.length),notice]);
   return show(text,rows);
