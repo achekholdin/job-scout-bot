@@ -125,3 +125,8 @@ Lists now use numbered buttons, a count and a stable snapshot of ordered IDs. Op
 ## 3.0.38 · dashboard
 
 The dashboard shows your queue, active applications, saved count and upcoming interview without running a catalog search. Best matches orders by profile score. My profile groups statistics, CVs, companies and folders. Settings groups language, notifications and search setup.
+
+
+## 3.0.39 · quick-filters
+
+Filters lets you temporarily select work setup, minimum pay in the search units, published salary, minimum fit and ordering. Show results applies the draft. Back cancels. Reset clears temporary overrides. Save search fields as copy explicitly creates a disabled search with the chosen mode and salary fields. Sort and score remain temporary.

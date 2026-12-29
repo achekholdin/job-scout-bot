@@ -347,3 +347,20 @@ test('member dashboard is compact and independent of catalog quota',async t=>{
   await ui.click('Statistics');
   assert.match(ui.last.text,/Last 30 days/);
 });
+
+test('quick filters use a draft and explicit apply without modifying the search',async t=>{
+  const ui=setup(t);
+  const original=ui.user.all('searches')[0];
+  ui.ingest(['remote','hybrid'].map(mode=>normalizeJob({title:'QA Engineer '+mode,mode,url:'https://example.org/'+mode})));
+  await ui.send('/find');
+  await ui.click('Filters');
+  await ui.click('Remote');
+  assert.equal(ui.user.usage().used,1);
+  await ui.click('Show results');
+  assert.match(ui.last.text,/QA Engineer remote/);
+  assert.doesNotMatch(ui.last.text,/QA Engineer hybrid/);
+  assert.deepEqual(ui.user.all('searches')[0],original);
+  await ui.click('Filters');
+  await ui.click('Save search fields as copy');
+  assert.equal(ui.user.all('searches')[1].enabled,false);
+});

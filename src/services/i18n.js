@@ -1,5 +1,7 @@
 // English UI labels are the keys. Never translate callback payloads or file contents.
-const pairs=`Best matches|Лучшие вакансии|Най-добри съвпадения
+const pairs=`Discovered|Дата обнаружения|Открита
+Published|Дата публикации|Публикувана
+Best matches|Лучшие вакансии|Най-добри съвпадения
 Settings|Настройки|Настройки
 Sort|Сортировка|Сортиране
 Confirmed|Подтверждённые|Потвърдени

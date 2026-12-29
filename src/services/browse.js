@@ -2,6 +2,7 @@ import {countries,pay,mode,fitLabel,state,when,words} from './listing.js';
 import {score} from './score.js';
 import {evaluate} from '../core.js';
 import {tr} from './i18n.js';
+import {quick,temporary} from './quick.js';
 import {card} from './card.js';
 
 const key=(text,callback_data)=>({text,callback_data});
@@ -38,7 +39,10 @@ export function browse(ui,cmd,args,options={}) {
     view.query=parts.join(' ');
     view.searchId=search.id;
     view.name=search.name;
-    view.ids=store.catalog(search,1,Number.MAX_SAFE_INTEGER,view.query,route==='incomplete'?'incomplete':'match',route,true,route==='best'?{sort:'score'}:{}).jobs.map(j=>j.id);
+    const rank=route==='best'?{sort:'score'}:{};
+    if(view.filters?.sort) rank.sort=view.filters.sort;
+    if(view.filters?.min) rank.min=view.filters.min;
+    view.ids=store.catalog(temporary(search,view.filters),1,Number.MAX_SAFE_INTEGER,view.query,route==='incomplete'?'incomplete':'match',route,true,rank).jobs.map(j=>j.id);
   }
   view.back='results list';
   ui.session.state={...ui.session.state,browse:view};
@@ -53,9 +57,16 @@ export function results(ui,args){
   const {name,ids,route,size,query,searchId}=view;
   const search=searchId&&store.get('searches',searchId);
   const [action,value]=args.split(' ');
-  const refresh=()=>browse(ui,route,searchId?[searchId,1,query].join(' ').trim():'1',{mode:'list'});
+  const refresh=()=>browse(ui,route,searchId?[searchId,1,query].join(' ').trim():'1',{mode:'list',filters:view.filters});
   const show=(text,rows)=>ui.showControls(text,{inline_keyboard:rows},{browse:view});
   if(action==='refresh') return refresh();
+  if(action==='cancel') delete view.draftFilters;
+  if(action==='apply'){
+    view.filters=view.draftFilters||{};
+    delete view.draftFilters;
+    return refresh();
+  }
+  if(search&&['quickfilter','mode','pay','min','publishedPay','sort','reset','savecopy'].includes(action)) return quick(ui,view,search,action,value);
   if(action==='page') view.page=pageNumber(value);
   if(action==='menu'){
     const rows=Object.entries(periods).map(([k,label])=>[key(label,searchId?[k,searchId,1,query].join(' ').trim():k)]);
@@ -83,7 +94,7 @@ export function results(ui,args){
     const marks=store.marks(id);
     const badges=[marks.includes('saved')?'★':'',marks.includes('applied')?'📨':'',marks.includes('hidden')?'−':''].join('');
     const number=items.length+1;
-    const result=search&&evaluate(j,{...search,enabled:true});
+    const result=search&&evaluate(j,{...temporary(search,view.filters),enabled:true});
     const details=[fitLabel(score(j,config.career),lang),mode(j,lang),pay(j.salary,lang),countries(j,lang),
       state(j,lang),when(j.publishedAt,config),result?.kind==='incomplete'&&result.reasons.join(' · ')].filter(Boolean).join(' · ');
     items.push(number+'. '+badges+j.title.slice(0,90)+'\n'+[j.company?.slice(0,42),j.location?.slice(0,40),details].filter(Boolean).join(' · ').slice(0,size>5?230:380));
@@ -96,9 +107,9 @@ export function results(ui,args){
   if(view.page<pages) nav.push(group('Next page','page '+(view.page+1)));
   rows.push(nav);
   if(items.length) rows.push([group(say('One by one','По одной','Една по една'),'cards'),group(say('Quick review','Быстрый разбор','Бърз преглед'),'quick')]);
-  rows.push([group(say('Filters','Фильтры','Филтри'),'menu'),home()]);
+  rows.push([group(say('Filters','Фильтры','Филтри'),search?'quickfilter':'menu'),home()]);
   if(!items.length) items.push(view.page>1?'No matches on this page. Try the previous page.':route==='new'?'No unviewed matches. Open All matches or set up notifications.':route==='saved'?'No saved jobs yet. Open a job and tap Save.':route==='applied'?'No applications yet. Open a job and tap Mark applied after applying.':'No matches on this page. Try Missing details, broaden your search or enable alerts for new jobs.');
-  const heading=[searchId?name:tr(lang,name),tr(lang,periods[route]),query?.slice(0,120),ids.length+' · '+say('page','стр.','стр.')+' '+view.page+'/'+pages].filter(Boolean).join(' · ');
+  const heading=[view.filters&&Object.values(view.filters).some(Boolean)?'⚙':null,searchId?name:tr(lang,name),tr(lang,periods[route]),query?.slice(0,120),ids.length+' · '+say('page','стр.','стр.')+' '+view.page+'/'+pages].filter(Boolean).join(' · ');
   return show(heading+'\n\n'+items.join('\n\n'),rows);
 }
 

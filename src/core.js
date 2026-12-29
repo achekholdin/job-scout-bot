@@ -148,6 +148,7 @@ export function evaluate(job, s) {
     else if(!modes.includes(job.mode)) return rejected;
     else reasons.push(job.mode);
   }
+  if(s.requirePay&&!Number.isFinite(job.salary?.min)&&!Number.isFinite(job.salary?.max)) return rejected;
   if (s.salaryMin) {
     const v = job.salary;
     const annual={year:1,month:12};
