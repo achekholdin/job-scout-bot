@@ -136,3 +136,18 @@ test('activity journal retains saves, isolates users and escapes spreadsheet cel
   assert.equal(db.forUser('77').events(0,Date.now()+10).length,0);
   analytics({store:db,replies:{document(name,text){assert.match(text,/'=123/);}}},'7 csv');
 });
+
+import {AssessmentService} from '../src/ai.js';
+import {coach} from '../src/services/coach.js';
+test('interview preparation uses scoped local AI for owner and offline prompts for members',async t=>{
+  const {db,ingest}=setup(t);
+  ingest([job()]);
+  const ai=new AssessmentService({fetcher:async(url,{body})=>{
+    assert.match(JSON.parse(body).messages[0].content,/technical questions/);
+    return {ok:true,json:async()=>({message:{content:'{"answer":"Practice SQL"}'}})};
+  }});
+  assert.match(await ai.assess(job(),{ai:true,profile:'QA'},db,'practice'),/Practice SQL/);
+  db.allow('77');
+  const user=db.forUser('77');
+  coach({store:user,replies:{send:s=>assert.match(s,/90 days/)}},'practice '+job().id);
+});

@@ -108,6 +108,7 @@ export function jobCard(ui,args) {
   const buttons=jobActions(job,marks);
   const rows=buttons.inline_keyboard;
   if(marks.includes('applied')) rows.push([key('Manage application','track '+id)]);
+  rows.push([key('Analyze fit','coach analyze '+id),key('Prepare interview','coach practice '+id)]);
   rows.push([key('Folders','folder edit '+id),key('Compare','folder compare '+id),key('Later','folder delay '+id)]);
   rows.push([key('Check availability','availability '+id)]);
   if(job.company?.trim()) rows.push([key('Follow company','follow add '+id),key('Similar jobs','follow similar '+id),key('Exclude company','companies block '+id)]);

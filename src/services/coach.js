@@ -1,0 +1,22 @@
+import {phrase} from '../core.js';
+export function coach(ui,args,validation){
+  const [task,id]=args.split(' ');
+  const job=ui.store.getJob(id);
+  if(!job||!['practice','analyze'].includes(task)) throw Error('Choose a job first.');
+  const config=ui.store.config();
+  const profile=config.profile||JSON.stringify(config.career||{});
+  if(ui.store.role==='owner'&&config.ai&&ui.engine?.delivery?.ai){
+    if(!validation) return {defer:()=>ui.engine.delivery.ai.assess(job,{...config,profile},ui.store,task)};
+    return ui.replies.send(validation.response);
+  }
+  const skills=[...new Set([...(config.career?.skills||[]),...(config.career?.required||[])])];
+  const found=skills.filter(k=>phrase(job.title+' '+job.description,k));
+  const evidence=(job.description||'').split(/[.!?\n]/).filter(s=>/required|experience|must|years|language|visa|remote/i.test(s)).slice(0,4);
+  const lines=task==='practice'?[
+    'Which project best demonstrates your fit for '+job.title+'?',
+    ...found.slice(0,4).map(s=>'Describe a difficult problem you solved with '+s+'. How did you measure the result?'),
+    'Prepare a short demonstration for one requirement below.',
+    'Ask the team what success looks like after 90 days.'
+  ]:['Skills mentioned: '+(found.join(', ')||'—'),'Not found: '+(skills.filter(s=>!found.includes(s)).join(', ')||'—')];
+  return ui.replies.send([job.title,...lines,'Listing excerpts:',...evidence.map(s=>s.trim().slice(0,260))].join('\n'));
+}

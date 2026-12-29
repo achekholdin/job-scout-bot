@@ -80,3 +80,8 @@ Applications now include screening, technical and final interviews, assignments 
 ## 3.0.29 · career-analytics
 
 /stats 7, 30, 90 or 365 compares two rolling periods. Counts include repeat actions, even when undone. Responses are inferred from recorded stage changes, not email. Only events from this release onwards are logged. /stats 30 csv and /stats 30 json export personal activity to your Telegram chat, without notes and contacts.
+
+
+## 3.0.30 · ai-assistant
+
+Analyze fit and Prepare interview use skill evidence and excerpts for members. The owner can enable local Ollama with /ai on. Generated answers use the existing AI quota, cache and timeouts. Review any AI output against the job description.

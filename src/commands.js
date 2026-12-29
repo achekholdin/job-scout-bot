@@ -6,6 +6,7 @@ import { defaultSearch, list, evaluate, matches } from './core.js';
 import { boards, boardFromUrl, validBoard, careerSite, sameSource } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
+import {coach} from './services/coach.js';
 import {analytics} from './services/analytics.js';
 import {calendar} from './services/calendar.js';
 import {organize} from './services/organizer.js';
@@ -663,6 +664,7 @@ class Conversation {
       if(['start','menu','filters','searches','add','find','incomplete','saved','applied','sources','set','remove'].includes(cmd)) {
         this.session.clear();
       }
+      if(cmd==='coach') return coach(this,args,validation);
       if(cmd==='stats') return analytics(this,args);
       if(cmd==='calendar') return calendar(this,args);
       if(cmd==='follow') return follow(this,args);
