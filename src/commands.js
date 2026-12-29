@@ -6,6 +6,7 @@ import { defaultSearch, list, evaluate, matches } from './core.js';
 import { boards, boardFromUrl, validBoard, careerSite, sameSource } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
+import {checkListing} from './services/freshness.js';
 import {companies,tracker,weekly} from './services/personal.js';
 import {browse,jobCard} from './services/browse.js';
 import { menu, memberMenu, adminMenu } from './telegram.js';
@@ -226,6 +227,7 @@ export class Commands {
         };
         const conversation=new Conversation({store,replies:plan,engine,botId,updateId:update.update_id},dialog);
         const result=conversation.handle({...msg,text},cb,validation);
+        if(result?.defer) return result;
         if(result?.board) return result;
         if(plan.clear) session.clear();
         return plan;
@@ -233,6 +235,11 @@ export class Commands {
       // Only synchronous work runs inside the journal transaction.
       const apply=commit || (work=>work());
       let plan=apply(()=>run());
+      if(plan?.defer) {
+        const response=await plan.defer();
+        if(!store.active) return;
+        plan=apply(()=>run({response}));
+      }
       if(plan?.board) {
         let validation;
         try { validation={result:await engine.collector(plan.board)}; }
@@ -646,6 +653,12 @@ class Conversation {
     try {
       if(['start','menu','filters','searches','add','find','incomplete','saved','applied','sources','set','remove'].includes(cmd)) {
         this.session.clear();
+      }
+      if(cmd==='availability'&&cb){
+        const job=this.store.getJob(args);
+        if(!job) throw Error('Job unavailable');
+        if(!validation) return {defer:()=>checkListing(job)};
+        return this.replies.send(validation.response,keyboard([button('View job','job show '+args)]));
       }
       if(cmd==='refreshnew'){this.session.clear();return browse(this,'new',args);}
       if(cmd==='new'&&!cb) this.session.clear();

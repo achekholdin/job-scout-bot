@@ -61,6 +61,8 @@ function refreshJob(jobs, id, enabled, seenAt) {
     return {};
   }
   const job = mergePublications(publications, enabled);
+  if(previous?.active===false) job.reopenedAt=seenAt;
+  else if(previous?.reopenedAt) job.reopenedAt=previous.reopenedAt;
   jobs.save(job, previous, seenAt);
   return {job, previous};
 }

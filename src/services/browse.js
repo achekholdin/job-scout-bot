@@ -1,3 +1,4 @@
+import {freshness} from './freshness.js';
 import {evaluate} from '../core.js';
 import {jobActions,jobMessage} from '../telegram.js';
 
@@ -58,7 +59,7 @@ export function browse(ui,cmd,args) {
   }
   const lines=jobs.map((j,i)=>{
     const date=j.publishedAt&&Number.isFinite(Date.parse(j.publishedAt))?new Date(j.publishedAt).toISOString().slice(0,10):'';
-    const details=[summary(j),date,j.source?.startsWith('Adzuna ')?'Adzuna':'',j.evaluation?.reasons.join(' · ')].filter(Boolean);
+    const details=[summary(j),freshness(j),date,j.source?.startsWith('Adzuna ')?'Adzuna':'',j.evaluation?.reasons.join(' · ')].filter(Boolean);
     return [`${i+1}. ${j.title}${j.active===false?' (closed)':''}`,details.join(' · ').slice(0,320)].join('\n');
   });
   const nav=[];
@@ -98,6 +99,7 @@ export function jobCard(ui,args) {
   const buttons=jobActions(job,marks);
   const rows=buttons.inline_keyboard;
   if(marks.includes('applied')) rows.push([key('Manage application','track '+id)]);
+  rows.push([key('Check availability','availability '+id)]);
   if(job.company?.trim()) rows.push([key('Exclude company','companies block '+id)]);
   if(action==='hidden') rows.push(['role','country','mode'].map((value,i)=>key(['Different role','Country','Work setup'][i],'feedback '+value+' '+id)));
   if(page) {
@@ -109,5 +111,5 @@ export function jobCard(ui,args) {
   }
   rows.push([key(page?'Back to results':'Find jobs',page?.back||'find'),home()]);
   const text=jobMessage(job,match?[search.name]:[],match?why.reasons.join(' · '):why?'Search settings have changed.':'',true);
-  return ui.showControls((notices[action]?notices[action]+'\n':'')+text,buttons,{browse:page});
+  return ui.showControls((notices[action]?notices[action]+'\n':'')+'Status: '+freshness(job)+(job.lastSeenAt?' · last seen '+new Date(job.lastSeenAt).toISOString().slice(0,10):'')+'\n'+text,buttons,{browse:page});
 }

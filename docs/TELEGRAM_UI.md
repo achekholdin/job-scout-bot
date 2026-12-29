@@ -40,3 +40,8 @@ The owner can open **Manage bot** to manage sources, review performance and see 
 ## 3.0.21 · search-quality
 
 Unknown requirements now go to Missing details by default. Override with /set 1 missing salary allow (fields salary, level, mode, location, region, mobility, remote and policies review, reject, allow, default). New jobs keeps opened cards in the current browsing session until Refresh results or /new. Applied jobs leave New jobs.
+
+
+## 3.0.22 · job-freshness
+
+Cards show the last sighting. After 7 days the listing is unverified, after 30 possibly expired. Age alone never closes it. Check availability requests an allowed public page under the existing robots and host policies. A reachable page does not guarantee hiring is open.

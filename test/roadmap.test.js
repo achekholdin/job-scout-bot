@@ -19,3 +19,15 @@ test('missing policies, EEA cities and unread navigation',t=>{
   assert.equal(db.catalog(defaultSearch,1,5,'','match','new').jobs.length,0);
   assert.equal(db.catalog(defaultSearch,1,5,'','match',{unread:[job().id]}).jobs.length,1);
 });
+
+import {freshness,checkListing} from '../src/services/freshness.js';
+test('partial scans retain jobs, full retirement and reopening are visible',async t=>{
+  const {db,ingest}=setup(t);
+  ingest([job()]);ingest([]);
+  const status=()=>freshness(db.getJob(job().id));
+  assert.equal(status(),'Active');
+  ingest([],true);assert.equal(status(),'Closed');
+  ingest([job()]);assert.equal(status(),'Reopened');
+  assert.match(await checkListing(job(),async()=>{throw {status:410}}),/missing/);
+  assert.match(await checkListing(job(),async()=>{throw {status:429}}),/verify/);
+});
