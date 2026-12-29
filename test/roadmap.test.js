@@ -31,3 +31,15 @@ test('partial scans retain jobs, full retirement and reopening are visible',asyn
   assert.match(await checkListing(job(),async()=>{throw {status:410}}),/missing/);
   assert.match(await checkListing(job(),async()=>{throw {status:429}}),/verify/);
 });
+
+import {editCareer} from '../src/services/profile.js';
+test('career profiles are isolated, validated and erasable',t=>{
+  const {db}=setup(t);
+  db.allow('77');
+  const user=db.forUser('77');
+  user.patch({career:editCareer({},'skills SQL, Java, SQL')});
+  assert.deepEqual(user.config().career.skills,['SQL','Java']);
+  assert.equal(db.config().career,undefined);
+  assert.throws(()=>editCareer({},'minimum 25'));
+  assert.deepEqual(editCareer(user.config().career,'skills -'),{});
+});

@@ -45,3 +45,8 @@ Unknown requirements now go to Missing details by default. Override with /set 1 
 ## 3.0.22 · job-freshness
 
 Cards show the last sighting. After 7 days the listing is unverified, after 30 possibly expired. Age alone never closes it. Check availability requests an allowed public page under the existing robots and host policies. A reachable page does not guarantee hiring is open.
+
+
+## 3.0.23 · professional-profile
+
+Use /career for profile fields and examples. Separate skills, required, avoid, mode, contract, regions, languages and level with commas. Use years for experience per technology. The profile belongs to your account and is separate from the owner's /profile AI text. Avoid sensitive information.

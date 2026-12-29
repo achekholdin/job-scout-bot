@@ -6,6 +6,7 @@ import { defaultSearch, list, evaluate, matches } from './core.js';
 import { boards, boardFromUrl, validBoard, careerSite, sameSource } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
+import {career} from './services/profile.js';
 import {checkListing} from './services/freshness.js';
 import {companies,tracker,weekly} from './services/personal.js';
 import {browse,jobCard} from './services/browse.js';
@@ -31,6 +32,7 @@ const memberHelp=`${memberIntro}
 /remove ID — delete a search
 /saved — saved jobs
 /applied — marked jobs
+/career — professional profile
 /track — manage applications, notes and reminders
 /companies — restore excluded employers
 /weekly — personal stats and suggestions
@@ -654,6 +656,7 @@ class Conversation {
       if(['start','menu','filters','searches','add','find','incomplete','saved','applied','sources','set','remove'].includes(cmd)) {
         this.session.clear();
       }
+      if(cmd==='career') return career(this,args);
       if(cmd==='availability'&&cb){
         const job=this.store.getJob(args);
         if(!job) throw Error('Job unavailable');
