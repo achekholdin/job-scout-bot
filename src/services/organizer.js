@@ -50,6 +50,10 @@ export function organize(ui,args){
       store.schedule(id,'later',+index?Date.now()+index*3600000:null,'Revisit job');
       text=+index?'Reminder saved. Notification settings apply.':'Reminder removed.';
     }else text='Remind me later';
+    if(index!=='0'&&(!store.deliveryEnabled||store.config().paused)){
+      text+='\n⚠ '+say('Notifications are off. Enable to receive reminders.','Уведомления выключены. Включите их для доставки напоминания.','Известията са изключени. Включете ги за напомняния.');
+      rows.push([key('Notifications','notifications')]);
+    }
     rows.push([2,24,72,0].map(n=>key(n?n+'h':'Clear','folder delay '+id+' '+n)),[key('Return to job','job show '+id)]);
   } else if(action==='list'&&folders[+id]){
     const f=folders[+id];

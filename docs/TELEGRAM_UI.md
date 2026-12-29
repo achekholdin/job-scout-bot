@@ -140,3 +140,8 @@ Instant alerts link to the website in the message and open the internal job card
 ## 3.0.41 · collections
 
 Saved jobs links to folders and comparison. Removing a saved mark offers a choice to retain folder membership. Use /folder rename 1 NAME to rename the first folder, or open a folder to delete with confirmation. Company details show profile-filtered matches and your own saved and applied counts.
+
+
+## 3.0.42 · application-agenda
+
+The interview picker uses your time zone and checks clock changes. Choose a day, time and duration and confirm. /calendar provides paged events and ICS export. /calendar add with an explicit UTC offset is still available for custom times and details. Application reset moved to Settings.

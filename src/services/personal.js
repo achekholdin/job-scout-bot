@@ -1,3 +1,5 @@
+import {picker} from './calendar.js';
+import {tr} from './i18n.js';
 import {defaultSearch,norm,phrase} from '../core.js';
 
 const button=(text,callback_data)=>({text,callback_data});
@@ -14,10 +16,11 @@ export function tracker(ui,args) {
   if(!id) {
     const counts=store.applicationCounts();
     const total=Object.values(counts).reduce((a,b)=>a+b,0);
-    const rows=Object.entries(stages).map(([key,title])=>button(title+' · '+(counts[key]||0),'track list '+key));
+    const rows=Object.entries(stages).filter(([k])=>counts[k]).map(([key,title])=>button(title+' · '+(counts[key]||0),'track list '+key));
+    const groups=[];
+    for(let i=0;i<rows.length;i+=2) groups.push(rows.slice(i,i+2));
     return ui.showControls(total?'Applications · '+total:'No applications yet. Open a job and tap Mark applied after applying.',
-      keyboard([button('All applications','track list all')],rows.slice(0,2),rows.slice(2,4),rows.slice(4,6),rows.slice(6,8),rows.slice(8,10),rows.slice(10,12),rows.slice(12),
-        [button('Find jobs','find'),home()]));
+      keyboard([button('All applications','track list all'),button('Calendar','calendar')],...groups,[button('Find jobs','find'),home()]));
   }
   if(id==='list') {
     if(action!=='all'&&!Object.hasOwn(stages,action)) throw Error('Unknown application status.');
@@ -36,7 +39,11 @@ export function tracker(ui,args) {
   const track=(title,command='')=>button(title,'track '+id+' '+command);
   const back=ui.session.state?.trackBack||'track';
   const display=(text,rows)=>ui.showControls(text,keyboard(...rows),{trackBack:back});
-  if(action==='meeting') return display('Schedule or replace an interview with the date, UTC offset, minutes and details. Example:\n/calendar add '+id+' 2027-01-21T14:00+02:00 60 Technical interview',[[track('Back')]]);
+  if(action==='meeting'){
+    const screen=picker(store,id,value,track,display);
+    if(screen) return screen;
+  }
+  if(action==='manage') return display(job.title,[[track('Start over','fresh')],[track('Back')]]);
   if(action==='fresh'){
     if(value!=='confirm') return display('Start over? This permanently clears the previous status history, note, contact and meeting.',[[track('Start new application','fresh confirm')],[track('Keep current application')]]);
     store.freshApplication(id);
@@ -71,12 +78,13 @@ export function tracker(ui,args) {
     return display(history.slice(offset,offset+10).map(h=>stamp(h.at,zone)+' · '+stages[h.stage]).join('\n')||'No history here.',
       [...(nav.length?[nav]:[]),[track('Back'),home()]]);
   }
-  const lines=[job.title,job.company,stages[item.stage]+' · marked applied '+stamp(item.appliedAt,zone),
+  const event=store.meetings().find(e=>e.id===id);
+  const lines=[job.title,job.company,event&&'📅 '+stamp(event.start,zone)+' · '+zone+' · '+event.minutes+' min',tr(store.config().language,stages[item.stage])+' · marked applied '+stamp(item.appliedAt,zone),
     item.note&&'Note: '+item.note,item.contact&&'Contact: '+item.contact,
     item.due&&'Reminder: '+stamp(item.due,zone)+' · '+item.reminder,
-    item.reminder==='pending'&&(!store.deliveryEnabled||store.config().paused)&&'Notifications are off or paused. Enable them to receive your reminder.'];
+    (event||item.reminder==='pending')&&(!store.deliveryEnabled||store.config().paused)&&'Notifications are off or paused. Enable them to receive your reminder.'];
   return display(lines.filter(Boolean).join('\n'),[
-    [track('Schedule interview','meeting'),track('Start over','fresh')],
+    [track('Schedule interview','meeting'),track('Settings','manage')],
     [track('Change status','status'),track('History','history')],
     [track('Edit note','note'),track('Edit contact','contact')],
     [track('Reminder','remind'),button('View job','job show '+id)],

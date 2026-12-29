@@ -380,3 +380,22 @@ test('organizer offers explicit folder retention and comparison by criteria',asy
   await ui.click('Confirm deletion');
   assert.deepEqual(ui.user.config().folders,[]);
 });
+
+import {localTime} from '../src/services/calendar.js';
+test('interview picker schedules only after confirmation and flags disabled alerts',async t=>{
+  assert.equal(localTime('2026-03-29','03:30','Europe/Sofia'),null);
+  assert.equal(localTime('2026-10-25','03:30','Europe/Sofia'),null);
+  const ui=setup(t);
+  const job=normalizeJob({title:'QA Engineer',url:'https://example.org/i'});
+  ui.ingest([job]);ui.user.setJobAction(job.id,'applied');
+  await ui.send('/track');
+  for(const label of ['All applications','QA Engineer','Schedule interview']) await ui.click(label);
+  await ui.click(ui.last.markup.inline_keyboard[0][1].text);
+  await ui.click('14:00');await ui.click('60 min');
+  assert.equal(ui.user.meetings().length,0);
+  await ui.click('Confirm');
+  assert.equal(ui.user.meetings().length,1);
+  assert.match(ui.last.text,/Notifications are off/);
+  await ui.send('/calendar');
+  assert.match(ui.last.text,/14:00/);
+});

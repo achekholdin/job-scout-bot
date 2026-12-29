@@ -1,5 +1,7 @@
 // English UI labels are the keys. Never translate callback payloads or file contents.
-const pairs=`Discovered|Дата обнаружения|Открита
+const pairs=`Notifications are off or paused. Enable them to receive your reminder.|Включите уведомления для доставки напоминаний.|Включете известията, за да получите напомняния.
+Confirm deletion|Подтвердить удаление|Потвърди изтриването
+Discovered|Дата обнаружения|Открита
 Published|Дата публикации|Публикувана
 Best matches|Лучшие вакансии|Най-добри съвпадения
 Settings|Настройки|Настройки
