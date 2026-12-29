@@ -1,7 +1,7 @@
 // Members can use the existing public catalog and manage their own data.
 // New commands are owner-only until explicitly reviewed here.
 const memberCommands = new Set([
-  'folder','diagnose','rank','career','availability','refreshnew','start', 'menu', 'help', 'version', 'cancel', 'setup', 'new', 'day', 'week', 'schedule', 'track', 'companies', 'weekly',
+  'follow','folder','diagnose','rank','career','availability','refreshnew','start', 'menu', 'help', 'version', 'cancel', 'setup', 'new', 'day', 'week', 'schedule', 'track', 'companies', 'weekly',
   'filters', 'filter', 'draft', 'searches', 'add', 'set', 'remove',
   'find', 'preview', 'incomplete', 'job', 'feedback', 'saved', 'applied',
   'pause', 'resume', 'toggle', 'quiet', 'timezone', 'delivery', 'notifications',

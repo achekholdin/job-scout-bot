@@ -175,6 +175,10 @@ export class Delivery {
 
   async remind(user,lease,clock,daily,row) {
     await this.slots.take(user.userId);
+    if(row.kind==='change'&&(!user.config().watchChanges||!user.marks(row.id).includes('saved')||user.blockedCompanies().has(norm(user.getJob(row.id)?.company)))){
+      if(lease.renew()&&user.claimReminder(row)) user.finishReminder(row,'suppressed');
+      return;
+    }
     if(this.stopped || !ready(user,clock(),daily) || !lease.renew() || !user.claimReminder(row)) return;
     try {
       await this.tg.send(user.userId,(row.label||'Application follow-up')+' · '+row.title,

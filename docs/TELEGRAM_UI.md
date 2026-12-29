@@ -65,3 +65,8 @@ Run /diagnose 1 for independent counts of additional matches without each constr
 ## 3.0.26 · daily-experience
 
 Create folders with /folder create NAME. Use Folders on a card to toggle membership, Compare to select up to three jobs and Later for reminders. Removing from a folder keeps the saved mark. Save, hide or mark applied and move to the next card in one tap. /rank also supports published, company and salary (raw advertised maximum, without currency or period conversion). Daily digests include role details and current application counts.
+
+
+## 3.0.27 · company-tracking
+
+Follow company creates a regular exact-company search in your catalog. Adjust or remove it via Searches. /follow on enables change alerts for saved jobs, /follow off disables them. Matching publication links share a card. Similar jobs shows separate same-company title matches for manual comparison.

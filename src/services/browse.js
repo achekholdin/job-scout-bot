@@ -110,7 +110,7 @@ export function jobCard(ui,args) {
   if(marks.includes('applied')) rows.push([key('Manage application','track '+id)]);
   rows.push([key('Folders','folder edit '+id),key('Compare','folder compare '+id),key('Later','folder delay '+id)]);
   rows.push([key('Check availability','availability '+id)]);
-  if(job.company?.trim()) rows.push([key('Exclude company','companies block '+id)]);
+  if(job.company?.trim()) rows.push([key('Follow company','follow add '+id),key('Similar jobs','follow similar '+id),key('Exclude company','companies block '+id)]);
   if(action==='hidden') rows.push(['role','country','mode'].map((value,i)=>key(['Different role','Country','Work setup'][i],'feedback '+value+' '+id)));
   if(page) {
     const index=page.ids.indexOf(id);
@@ -122,6 +122,6 @@ export function jobCard(ui,args) {
   }
   rows.push([key(page?'Back to results':'Find jobs',page?.back||'find'),home()]);
   const fit=score(job,store.config().career);
-  const text=[fit.label,...fit.lines,jobMessage(job,match?[search.name]:[],match?why.reasons.join(' · '):why?'Search settings have changed.':'',true)].filter(Boolean).join('\n');
+  const text=[job.listedBy?.length>1?'Also listed by: '+job.listedBy.join(', '):'',job.latestChange&&'Last change · '+job.latestChange,fit.label,...fit.lines,jobMessage(job,match?[search.name]:[],match?why.reasons.join(' · '):why?'Search settings have changed.':'',true)].filter(Boolean).join('\n');
   return ui.showControls((notices[action]?notices[action]+'\n':'')+'Status: '+freshness(job)+(job.lastSeenAt?' · last seen '+new Date(job.lastSeenAt).toISOString().slice(0,10):'')+'\n'+text,buttons,{browse:page});
 }

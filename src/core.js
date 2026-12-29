@@ -101,7 +101,7 @@ export const qaTitles=['QA','Quality Assurance','Software Tester','Test Automati
 export function evaluate(job, s) {
   const reasons=[], missing=[];
   const rejected={kind:'excluded',reasons:[],skills:[]};
-  if (!s.enabled) return rejected;
+  if (!s.enabled || (s.company&&norm(job.company)!==norm(s.company))) return rejected;
   const title = norm(job.title);
   let body;
   const fullText = () => body ??= norm(`${job.title} ${job.description || ''}`);

@@ -56,6 +56,13 @@ export function createJobRepository(db, userId) {
     deactivate(id, sourceId) {
       deactivate.run(id, sourceId);
     },
+    notifyChange(id,at,label){
+      db.prepare(`INSERT OR REPLACE INTO job_tasks(user_id,job_id,kind,due,state,label)
+        SELECT m.user_id,m.job_id,'change',?,'pending',? FROM job_marks m
+        JOIN jobs j ON m.job_id=j.id JOIN user_settings u ON u.user_id=m.user_id
+        WHERE m.job_id=? AND m.state='saved' AND (j.owner_id IS NULL OR j.owner_id=m.user_id)
+        AND json_extract(u.data,'$.watchChanges')=1`).run(at,label,id);
+    },
     retire(id, previous) {
       retire.run(JSON.stringify({...previous, active: false}), id, ownerFor(id));
     },
@@ -110,6 +117,7 @@ export function createJobRepository(db, userId) {
     },
     setAction(id, state) {
       if (!get(id)) return false;
+      if(state==='unsave') db.prepare("DELETE FROM job_tasks WHERE user_id=? AND job_id=? AND kind='change'").run(userId,id);
       if (['unhide','unsave','unapply'].includes(state)) {
         const mark = {unhide:'hidden',unsave:'saved',unapply:'applied'}[state];
         db.prepare('DELETE FROM job_marks WHERE user_id=? AND job_id=? AND state=?').run(userId,id,mark);

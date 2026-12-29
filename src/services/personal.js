@@ -1,4 +1,4 @@
-import {norm,phrase} from '../core.js';
+import {defaultSearch,norm,phrase} from '../core.js';
 
 const button=(text,callback_data)=>({text,callback_data});
 const home=()=>button('Main menu','menu');
@@ -142,4 +142,32 @@ export function weekly(ui,args) {
   } else lines.push('Tip: use New jobs to see matches you have not opened.');
   rows.push([button('New jobs','new'),button('Applications','track')],[home()]);
   return ui.showControls(lines.join('\n'),keyboard(...rows));
+}
+
+export function follow(ui,args){
+  const {store}=ui;
+  const [action,id]=args.split(' ');
+  const searches=store.all('searches');
+  if(['add','similar'].includes(action)){
+    const job=store.getJob(id);
+    const company=job?.company?.trim();
+    if(!company) throw Error('Company unavailable.');
+    const filter={...defaultSearch,company,keywords:[],name:company.slice(0,70)};
+    if(action==='similar'){
+      const jobs=store.catalog({...filter,keywords:[job.title]},1,10,'','match').jobs.filter(j=>j.id!==id);
+      return ui.showControls('Other listings with a similar title at '+company+' · '+jobs.length,
+        keyboard(...jobs.map(j=>[button((j.location||j.title).slice(0,40),'job show '+j.id)]),[button('Back','job show '+id)]));
+    }
+    const existing=searches.find(s=>norm(s.company)===norm(company));
+    if(!existing){
+      if(searches.length>=20) throw Error('Limit: 20 searches');
+      const searchId=store.add('searches',filter);
+      searches.push({...filter,id:searchId});
+    }
+  }
+  if(['on','off'].includes(action)) store.patch({watchChanges:action==='on'});
+  const watch=store.config().watchChanges;
+  const rows=searches.filter(s=>s.company).map(s=>[button(s.company.slice(0,40),'find '+s.id),button('Edit','filter '+s.id)]);
+  rows.push([button(watch?'Stop saved job updates':'Notify on saved job changes','follow '+(watch?'off':'on'))],[home()]);
+  return ui.showControls('Followed companies · '+(rows.length-2)+'\nEach company is a search. Edit filters or delete it in Searches.',keyboard(...rows));
 }

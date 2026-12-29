@@ -87,3 +87,18 @@ test('folders save a job, later reminders are claimed once and scoped',t=>{
   db.finishReminder(row,'sent');
   assert.ok(!db.dueReminder());
 });
+
+import {follow} from '../src/services/personal.js';
+test('company search is exact and only opted-in savers get updates',t=>{
+  const {db,ingest}=setup(t);
+  ingest([job()]);
+  const ui={store:db,showControls(){}};
+  follow(ui,'add '+job().id);follow(ui,'on');
+  const filter=db.all('searches').find(s=>s.company);
+  assert.equal(evaluate({...job(),company:'Other'},filter).kind,'excluded');
+  db.setJobAction(job().id,'saved');
+  ingest([{...job(),mode:'remote'}]);
+  assert.match(db.dueReminder().label,/mode/);
+  db.setJobAction(job().id,'unsave');
+  assert.ok(!db.dueReminder());
+});

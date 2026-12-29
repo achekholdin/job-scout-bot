@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 // These fields determine evaluate()'s match status. An unchanged active job
 // cannot be a new match, even if a different publication supplied its fields.
-const matchingFields = ['title','description','mode','location','level','salary','countries','remoteCountries'];
+const matchingFields = ['company','title','description','mode','location','level','salary','countries','remoteCountries'];
 function mayHaveNewMatches(job, previous) {
   return !previous || previous.active === false ||
     matchingFields.some(field=>!isDeepStrictEqual(job[field],previous[field]));
@@ -59,9 +59,19 @@ function refreshJob(jobs, id, enabled, seenAt) {
   const publications = jobs.publications(id);
   if (!publications.length) {
     jobs.retire(id, previous);
+    if(previous?.active) jobs.notifyChange(id,seenAt,'Listing closed');
     return {};
   }
   const job = mergePublications(publications, enabled);
+  job.listedBy=[...new Set(publications.map(p=>p.job.source).filter(Boolean))].slice(0,10);
+  if(previous){
+    const changes=['salary','location','mode','title','description','active'].filter(f=>!isDeepStrictEqual(job[f],previous[f]));
+    if(changes.length){
+      job.latestChange=changes.map(f=>['salary','location','mode'].includes(f)?
+        f+': '+JSON.stringify(previous[f]??'?')+' → '+JSON.stringify(job[f]??'?'):f==='active'?'reopened':f).join('\n').slice(0,900);
+      jobs.notifyChange(id,seenAt,'Listing updated: '+changes.join(', '));
+    }else if(previous.latestChange) job.latestChange=previous.latestChange;
+  }
   if(previous?.active===false) job.reopenedAt=seenAt;
   else if(previous?.reopenedAt) job.reopenedAt=previous.reopenedAt;
   jobs.save(job, previous, seenAt);
