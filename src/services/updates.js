@@ -10,14 +10,16 @@ function incoming(store, update) {
   const msg = cb ? cb.message : update.message;
   const from = cb ? cb.from : msg?.from;
   const user = resolveUser(store,msg,from);
-  if (!user || typeof (cb ? cb.data : msg.text) !== 'string') return {id};
+  const cv=!cb&&msg?.document&&/^\/cv import [\w-]{1,24}$/.test(msg.caption);
+  if (!user || typeof (cb ? cb.data : cv?msg.caption:msg.text) !== 'string') return {id};
   const sender = {id:from.id};
   const message = {chat:{id:msg.chat.id,type:'private'},message_id:msg.message_id};
   if (cb) return {id,userId:user.userId,update:{
     callback_query:{from:sender,message,id:cb.id,data:cb.data},
   }};
   message.from = sender;
-  message.text = msg.text;
+  message.text = cv?msg.caption:msg.text;
+  if(cv) message.document={file_id:msg.document.file_id,file_size:msg.document.file_size};
   if (msg.reply_to_message) message.reply_to_message = {message_id:msg.reply_to_message.message_id};
   return {id,userId:user.userId,update:{message}};
 }

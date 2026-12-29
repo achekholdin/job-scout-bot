@@ -85,3 +85,8 @@ Applications now include screening, technical and final interviews, assignments 
 ## 3.0.30 · ai-assistant
 
 Analyze fit and Prepare interview use skill evidence and excerpts for members. The owner can enable local Ollama with /ai on. Generated answers use the existing AI quota, cache and timeouts. Review any AI output against the job description.
+
+
+## 3.0.31 · resume-tools
+
+/cv lists commands. Upload only with caption /cv import NAME, or paste /cv add NAME TEXT. Limit five versions, 2 MB, ten PDF pages, 6000 characters per version. No OCR. /cv skills NAME confirms detected terms. CV tools compares versions, prepares a text draft or a cover letter. Owner AI uses local Ollama when enabled. No application is submitted. /cv delete NAME confirm removes the stored version, not backups or Telegram history.

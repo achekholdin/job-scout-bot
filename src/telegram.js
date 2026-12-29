@@ -28,6 +28,21 @@ export class Telegram {
     }
     return body.result;
   }
+  async download(id){
+    const file=await this.call('getFile',{file_id:id});
+    if(!file.file_path||file.file_size>2000000) throw Error('File unavailable');
+    const response=await this.fetcher('https://api.telegram.org/file/bot'+this.token+'/'+file.file_path,
+      {redirect:'error',signal:AbortSignal.timeout(15000)});
+    if(!response.ok) throw Error('Download failed');
+    let size=0;
+    const chunks=[];
+    for await(const chunk of response.body){
+      size+=chunk.length;
+      if(size>2000000) throw Error('File too large');
+      chunks.push(chunk);
+    }
+    return new Uint8Array(Buffer.concat(chunks));
+  }
   document(chat,{name,content,type}) {
     const body=new FormData();
     body.append('chat_id',String(chat));
@@ -42,7 +57,7 @@ const personalRows=[
   [key('Find jobs','find'),key('New jobs','new')],
   [key('Saved jobs','saved'),key('Applications','track')],
   [key('Searches','filters'),key('Create search','setup')],
-  [key('Statistics','stats')],
+  [key('Statistics','stats'),key('CVs','cv')],
   [key('My week','weekly'),key('Excluded companies','companies')],
   [key('Followed companies','follow'),key('Calendar','calendar')],
   [key('My profile','career'),key('Folders','folder')],

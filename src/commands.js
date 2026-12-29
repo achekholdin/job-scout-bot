@@ -6,6 +6,7 @@ import { defaultSearch, list, evaluate, matches } from './core.js';
 import { boards, boardFromUrl, validBoard, careerSite, sameSource } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
+import {cv} from './services/cv.js';
 import {coach} from './services/coach.js';
 import {analytics} from './services/analytics.js';
 import {calendar} from './services/calendar.js';
@@ -236,7 +237,7 @@ export class Commands {
           finishDraft:search=>session.finishDraft(search),
         };
         const conversation=new Conversation({store,replies:plan,engine,botId,updateId:update.update_id},dialog);
-        const result=conversation.handle({...msg,text},cb,validation);
+        const result=conversation.handle({...msg,text},cb,validation,this.tg);
         if(result?.defer) return result;
         if(result?.board) return result;
         if(plan.clear) session.clear();
@@ -603,7 +604,7 @@ class Conversation {
     return this.showFilter(search,'Changes saved.\n\n');
   }
 
-  handle(msg,cb,validation) {
+  handle(msg,cb,validation,tg) {
     let text=msg.text;
     if(!text) return;
     if(text.length>6500) return this.replies.send('Message too long. Maximum 6500 characters.');
@@ -664,6 +665,7 @@ class Conversation {
       if(['start','menu','filters','searches','add','find','incomplete','saved','applied','sources','set','remove'].includes(cmd)) {
         this.session.clear();
       }
+      if(cmd==='cv') return cv(this,args,validation,msg,tg);
       if(cmd==='coach') return coach(this,args,validation);
       if(cmd==='stats') return analytics(this,args);
       if(cmd==='calendar') return calendar(this,args);
