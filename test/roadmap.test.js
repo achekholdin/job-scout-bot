@@ -186,3 +186,23 @@ test('low fit listings do not consume initial slots and improved profiles of job
   assert.equal(collect([...low,{...job(20),description:'SQL'}]).queued,1);
   assert.equal(collect([{...job(1),description:'SQL'}]).queued,1);
 });
+
+import {Delivery} from '../src/services/delivery.js';
+test('digest numbers resolve to job cards and instant has one website link',async t=>{
+  const {db}=setup(t),sent=[];
+  const delivery=new Delivery(db,{async send(to,text,m){sent.push({text,m});}},async()=>{});
+  const collect=items=>db.ingest(items,{...db.get('sources',1),enabled:true},[defaultSearch]);
+  db.patch({language:'ru',deliveryMode:'daily',digestTime:'00:00',quiet:'off'});
+  collect([job(1),job(2)]);
+  await delivery.run(db);
+  assert.match(sent[0].text,/1\. QA Engineer/);
+  const keys=sent[0].m.inline_keyboard[0];
+  assert.equal(keys.length,2);
+  for(const k of keys) assert.ok(db.getJob(k.callback_data.split(' ')[2]));
+  db.patch({deliveryMode:'instant'});
+  collect([job(3)]);
+  await delivery.run(db);
+  assert.ok(sent[1].text.includes(job(3).url));
+  assert.equal(sent[1].m.inline_keyboard[0][0].callback_data,'job show '+job(3).id);
+  assert.ok(!sent[1].m.inline_keyboard.flat().some(k=>k.url));
+});

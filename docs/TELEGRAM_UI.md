@@ -130,3 +130,8 @@ The dashboard shows your queue, active applications, saved count and upcoming in
 ## 3.0.39 · quick-filters
 
 Filters lets you temporarily select work setup, minimum pay in the search units, published salary, minimum fit and ordering. Show results applies the draft. Back cancels. Reset clears temporary overrides. Save search fields as copy explicitly creates a disabled search with the chosen mode and salary fields. Sort and score remain temporary.
+
+
+## 3.0.40 · digest-actions
+
+Instant alerts link to the website in the message and open the internal job card by button. Digest numbers open the corresponding jobs. Items within each pending batch use profile order and the next scheduled meeting is shown.

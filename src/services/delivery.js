@@ -1,5 +1,5 @@
 import {localMarkup,localText,tr} from './i18n.js';
-import {pay,countries,fitLabel,mode} from './listing.js';
+import {pay,countries,fitLabel,mode,linkFor,words} from './listing.js';
 import {score,fits} from './score.js';
 import { matches, evaluate, quietNow, sleep, norm } from '../core.js';
 import { AssessmentService } from '../ai.js';
@@ -97,7 +97,11 @@ export class Delivery {
       const reasons = evaluate(current,hits[0]).reasons.join(' · ');
       const text = jobMessage(current,hits.map(search => search.name),
         [fitLabel(score(current,config.career),config.language),reasons, sameInput && ai].filter(Boolean).join('\n'),false,config.language);
-      if (!await this.send(user,lease,[current],text,jobActions(current,user.marks(current.id)))) return;
+      const actions=jobActions(current,user.marks(current.id));
+      // The short original URL is already present in the message.
+      actions.inline_keyboard=actions.inline_keyboard.filter(row=>!row[0].url);
+      actions.inline_keyboard.unshift([{text:'View job',callback_data:'job show '+current.id}]);
+      if (!await this.send(user,lease,[current],text,actions)) return;
       sent = true;
     }
   }
@@ -122,22 +126,31 @@ export class Delivery {
       const config=user.config();
       const counts=user.applicationCounts();
       let text = tr(config.language,'Daily digest')+' · '+day+'\n'+tr(config.language,'Applications sent')+': '+(counts.sent||0)+' · '+tr(config.language,'Interviews')+': '+(counts.interview||0);
-      for (const job of user.pending(batch.through)) {
+      const upcoming=user.meetings()[0];
+      if(upcoming) text+='\n📅 '+new Intl.DateTimeFormat(config.language||'en-GB',{timeZone:config.timezone,dateStyle:'short',timeStyle:'short'}).format(upcoming.start)+' · '+upcoming.title.slice(0,60);
+      const pending=user.pending(batch.through);
+      if(config.career) pending.sort((a,b)=>score(b,config.career).value-score(a,config.career).value);
+      for (const job of pending) {
         const hits = this.matching(user,job);
         if (!hits.length) { user.suppress(job.id); continue; }
         const label = job.source?.startsWith('Adzuna ') ? ' · Adzuna' : '';
         const names = hits.map(s=>s.name).join(', ').slice(0,160);
-        const link = [job.applyUrl,job.url].find(url => url && url.length <= 3500) || '/find';
+        const link=linkFor(job,160)||words(config.language,'See card','См. карточку','Виж обявата');
         const fit=score(job,config.career);
         const info=[pay(job.salary,config.language),countries(job,config.language),fitLabel(fit,config.language),job.company,job.location,mode(job,config.language)].filter(Boolean).join(' · ');
-        const item = `\n\n${job.title.slice(0,100)}${label}\n${info.slice(0,110)}\n${names.slice(0,80)}\n${link}`;
+        const item = `\n\n${jobs.length+1}. ${job.title.slice(0,100)}${label}\n${info.slice(0,320)}\n${names.slice(0,80)}\n${link}`;
         if (text.length + item.length > 3900 && jobs.length) break;
         text += item;
         jobs.push(job);
       }
       if (jobs.length) {
         batch = {...batch, sent:true};
-        if (!await this.send(user,lease,jobs,text,undefined,{digestBatch:batch})) return;
+        const inline_keyboard=[];
+        for(let i=0;i<jobs.length;i+=5){
+          inline_keyboard.push(jobs.slice(i,i+5).map((j,n)=>({text:String(i+n+1),callback_data:'job show '+j.id})));
+        }
+        inline_keyboard.push([{text:'New jobs',callback_data:'new'},{text:'Applications',callback_data:'track'},{text:'Calendar',callback_data:'calendar'}]);
+        if (!await this.send(user,lease,jobs,text,{inline_keyboard},{digestBatch:batch})) return;
         if (!lease.renew()) return;
       }
       if (!user.pending(batch.through).length) {

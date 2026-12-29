@@ -99,7 +99,7 @@ export function jobMessage(j,hits,ai='',details=false,lang='en') {
     if(j.description) lines.push('',j.description.slice(0,650)+(j.description.length>650?'…':''));
     lines.push('','Mark applied records your application here. It does not send a résumé.');
   }
-  const link=j.active!==false&&(!details||!linkFor(j))&&linkFor(j,3700);
+  const link=j.active!==false&&(!details||!linkFor(j))&&(linkFor(j)||linkFor(j,3700));
   const suffix=link?'\n\n'+link:'';
   return lines.join('\n').slice(0,3900-suffix.length)+suffix;
 }
