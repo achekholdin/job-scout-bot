@@ -185,7 +185,12 @@ export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'ma
   const offset = (page - 1) * size;
   const sorters={
     published:(a,b)=>(Date.parse(b.publishedAt)||0)-(Date.parse(a.publishedAt)||0),
-    salary:(a,b)=>(b.salary?.max||0)-(a.salary?.max||0),
+    salary:(a,b)=>{
+      const group=s=>s?[s.currency,s.period,s.kind].join('/'):null;
+      const left=group(a.salary),right=group(b.salary);
+      if(!left||!right) return Number(!left)-Number(!right);
+      return left.localeCompare(right)||(b.salary.max??b.salary.min??0)-(a.salary.max??a.salary.min??0);
+    },
     company:(a,b)=>(a.company||'').localeCompare(b.company||'')
   };
   const sort=sorters[rank.sort];

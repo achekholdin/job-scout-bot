@@ -399,3 +399,73 @@ test('interview picker schedules only after confirmation and flags disabled aler
   await ui.send('/calendar');
   assert.match(ui.last.text,/14:00/);
 });
+
+test('display settings are confirmed, isolated, resettable and bound to the current controls',async t=>{
+  const ui=setup(t);
+  const jobs=Array.from({length:11},(_,i)=>normalizeJob({title:'QA Engineer '+i,url:'https://example.org/'+i,
+    salary:{max:4500,currency:'EUR'},company:'Example',description:'Original text'}));
+  ui.ingest(jobs);
+  await ui.send('/display');
+  for(const a of ['Cards','10','Compact','✓ Salary']) await ui.click(a);
+  assert.equal(ui.user.config().display,undefined);
+  await ui.click('Save');
+  assert.equal(ui.store.config().display,undefined);
+  await ui.click('Find jobs');
+  assert.match(ui.last.text,/1 \/ 11/);
+  assert.doesNotMatch(ui.last.text,/EUR|Original text/);
+  await ui.click('Details');
+  assert.match(ui.last.text,/EUR/);
+  await ui.click('View job');
+  await ui.click('Back to results');
+  assert.equal(ui.last.markup.inline_keyboard[1].length,5);
+  await ui.send('/display');await ui.click('Reset');await ui.click('Save');
+  assert.equal(ui.user.config().display.size,5);
+});
+
+test('menu resumes the current slot, original vacancy text survives localization in all three languages',async t=>{
+  const ui=setup(t);
+  ui.ingest([1,2,3].map(i=>normalizeJob({title:'QA Engineer '+i,url:'https://example.org/resume/'+i,
+    company:'Company',description:'Requirements:\nSave\nCalendar\n'+('🙂'.repeat(2400))})));
+  for(const [lang,more,menu,resume,details,full] of [
+    ['en','More','Main menu','Continue browsing','Details','Full description'],
+    ['ru','Ещё','Главное меню','Продолжить просмотр','Подробнее','Полное описание'],
+    ['bg','Още','Главно меню','Продължи прегледа','Подробности','Цялото описание']
+  ]){
+    await ui.send('/language '+lang);
+    await ui.send('/find');
+    await ui.click('2');
+    const before=ui.last.text;
+    for(const action of [more,menu,resume]) await ui.click(action);
+    assert.equal(ui.last.text,before);
+    await ui.click(details);await ui.click(full);
+    assert.match(ui.last.text,/Save\nCalendar/);
+    assert.ok(ui.last.text.length<4000);
+    assert.ok(ui.last.text.isWellFormed());
+  }
+});
+test('display choices handle long pages and preserve access to partial results',async t=>{
+  const ui=setup(t);
+  ui.ingest(Array.from({length:10},(_,i)=>normalizeJob({title:'QA Engineer '+'A'.repeat(230),url:'https://example.org/'+i,location:'x'.repeat(200),company:'zz'.repeat(75)})));
+  ui.user.patch({display:{size:10,density:'detailed'}});
+  await ui.send('/find');
+  assert.ok(ui.last.text.length<4000);
+  assert.match(ui.last.text,/10\. QA Engineer/);
+  await ui.click('10');assert.match(ui.last.text,/10 \/ 10/);
+});
+
+test('closed cleanup is confirmed and leaves applications, and overdue follow-ups stay visible',async t=>{
+  const ui=setup(t);
+  const j=normalizeJob({title:'QA Engineer',url:'https://example.org/closed'});
+  ui.ingest([j]);
+  ui.user.setJobAction(j.id,'saved');
+  ui.user.setJobAction(j.id,'applied');
+  ui.user.updateApplication(j.id,{due:Date.now()-1000});
+  ui.store.ingest([],ui.store.get('sources',1),[],true);
+  await ui.send('/saved');await ui.click('Remove closed listings');
+  assert.equal(ui.user.savedCount(),1);
+  await ui.click('Confirm deletion');
+  assert.equal(ui.user.savedCount(),0);
+  assert.ok(ui.user.application(j.id));
+  await ui.send('/track');await ui.click('Needs attention · 1');
+  assert.match(ui.last.text,/Overdue/);
+});

@@ -37,10 +37,11 @@ export function evidence(j,config,fit){
     say('Remote confirmed','Удалёнка подтверждена','Дистанционната работа е потвърдена'):
     eligibility===false?say('Remote restricted','Есть ограничение','Има ограничение'):
     say('Check eligibility','Уточните доступность','Проверете достъпността'));
+  const [amount,currency,period,kind]=(p.minimum||p.desired||'').split(' ');
   const detail=[fitLabel(fit,lang),access,
     found.length&&say('Mentioned','Упомянуты','Споменати')+' · '+found.join(', '),
     missing.length&&say('Not mentioned in listing','Не указаны в вакансии','Липсват в обявата')+' · '+missing.join(', '),
-    (p.minimum||p.desired)&&say('Target','Ожидания','Очаквания')+' · '+(p.minimum||p.desired),
+    (p.minimum||p.desired)&&say('Target','Ожидания','Очаквания')+' · '+pay({min:+amount,currency,period,kind},lang),
     ...fit.criteria.map(({name,value,weight})=>{
       const result=value==null?say('unknown','нет данных','няма данни'):
         value===0.5&&name==='Salary'?say('partial overlap','частичное совпадение','частично съвпадение'):

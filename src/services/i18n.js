@@ -1,5 +1,10 @@
 // English UI labels are the keys. Never translate callback payloads or file contents.
-const pairs=`Skills|Навыки|Умения
+const pairs=`Open /find to start a new list.|Откройте /find для нового поиска.|Отворете /find за нов списък.
+Application not found. Use /track.|Отклик не найден. Откройте /track.|Кандидатурата не е намерена. Отворете /track.
+Add a scoring field first, e.g. /career skills SQL|Сначала укажите критерий, например /career skills SQL|Първо добавете критерий, например /career skills SQL
+Display|Отображение|Изглед
+Original link|Исходная ссылка|Оригинален адрес
+Skills|Навыки|Умения
 Languages|Языки|Езици
 Level|Уровень|Ниво
 Description|Описание|Описание
@@ -297,7 +302,7 @@ export function localizedHelp(lang,owner){
     '/find · /new · /day · /week — '+tr(lang,'Find jobs'),'/saved — '+tr(lang,'Saved jobs'),
     '/setup — '+tr(lang,'Create search'),'/filters · /searches — '+tr(lang,'Searches'),
     '/diagnose ID — '+tr(lang,'Search diagnostics'),'/career — '+tr(lang,'My profile'),
-    '/rank — '+tr(lang,'Ranking'),'/cv — '+tr(lang,'CVs'),'/folder — '+tr(lang,'Folders'),
+    '/display — '+tr(lang,'Display'),'/rank — '+tr(lang,'Ranking'),'/cv — '+tr(lang,'CVs'),'/folder — '+tr(lang,'Folders'),
     '/follow — '+tr(lang,'Followed companies'),'/companies — '+tr(lang,'Excluded companies'),
     '/weekly — '+tr(lang,'My week'),'/stats — '+tr(lang,'Statistics'),
     '/track — '+tr(lang,'Applications'),'/calendar — '+tr(lang,'Calendar'),
@@ -312,6 +317,6 @@ export function localize(plan,lang){
   for(const item of plan.items){
     if(item.document) continue;
     item.markup=localMarkup(lang,item.markup);
-    item.text=localText(lang,item.text);
+    if(!item.verbatim) item.text=localText(lang,item.text);
   }
 }

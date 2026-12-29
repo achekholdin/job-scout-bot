@@ -21,7 +21,7 @@ export function countries(j,lang='en'){
   if(j.remoteCountries?.length){
     const names=new Intl.DisplayNames(lang,{type:'region'});
     const labels=j.remoteCountries.map(c=>lang!=='en'&&/^[A-Z]{2}$/.test(c)?names.of(c):c);
-    return words(lang,'Remote from: ','Удалённо из стран: ','Дистанционно от: ')+labels.join(', ').slice(0,200);
+    return words(lang,'Remote from: ','Страны для удалённой работы: ','Дистанционно от: ')+labels.join(', ').slice(0,200);
   }
   return j.mode==='remote'?words(lang,'Eligible countries unknown','Страны удалённой работы не указаны','Няма данни за разрешените държави'):'';
 }
@@ -30,6 +30,26 @@ export const state=(j,lang)=>tr(lang,freshness(j));
 export function when(value,config){
   const time=typeof value==='number'?value:Date.parse(value);
   return Number.isFinite(time)?new Intl.DateTimeFormat(config.language||'en-GB',{dateStyle:'medium',timeZone:config.timezone||'UTC'}).format(time):'';
+}
+export function reasonText(reasons,lang){
+  if(!['ru','bg'].includes(lang)) return reasons.join(' · ');
+  const say=(...xs)=>words(lang,...xs);
+  const known={
+    'work setup missing':say('','Формат неизвестен','Неизвестен формат'),
+    'location missing':say('','Место работы не указано','Няма местоположение'),
+    'level missing':say('','Уровень не указан','Липсва ниво'),
+    'mobility unknown':say('','Переезд не подтверждён','Преместването не е потвърдено'),
+    'eligibility unknown':say('','Уточните страну работы','Проверете държавата'),
+    'salary unavailable or incomparable':say('','Нет сопоставимой зарплаты','Няма сравнима заплата')
+  };
+  return reasons.map(value=>{
+    if(Object.hasOwn(known,value)) return known[value];
+    if(['remote','hybrid','onsite'].includes(value)) return mode({mode:value},lang);
+    return value.replace(/ in title$/,say('',' в названии',' в заглавието'))
+      .replace(/ in description$/,say('',' в описании',' в описанието'))
+      .replace(/^remote from /,say('','Удалённо из ','Дистанционно от '))
+      .replace(/^eligibility from (.+) unknown$/,say('','Нет подтверждения для $1','Няма потвърждение за $1'));
+  }).join(' · ');
 }
 export function fitLabel(fit,lang){
   if(!fit.label) return '';

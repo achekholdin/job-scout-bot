@@ -1,9 +1,19 @@
 import {phrase} from '../core.js';
 export function coach(ui,args,validation){
-  const [task,id]=args.split(' ');
+  const [task,id,page]=args.split(' ');
   const job=ui.store.getJob(id);
-  if(!job||!['practice','analyze'].includes(task)) throw Error('Choose a job first.');
+  if(!job||!['practice','analyze','translate'].includes(task)) throw Error('Choose a job first.');
   const config=ui.store.config();
+  if(task==='translate'){
+    if(ui.store.role!=='owner'||!config.ai||!ui.engine?.delivery?.ai) throw Error('Enable local AI first.');
+    const n=Number(page);
+    if(!Number.isInteger(n)||n<1||n>9) throw Error('Invalid page');
+    const description=Array.from(job.description||'').slice((n-1)*1650,n*1650).join('');
+    if(!description) throw Error('Description unavailable.');
+    if(!validation) return {defer:()=>ui.engine.delivery.ai.assess({...job,description},
+      {ai:true,profile:({ru:'Russian',bg:'Bulgarian'})[config.language]||'English'},ui.store,'translate')};
+    return ui.replies.send('AI · '+job.title+' · '+n+'\n'+validation.response);
+  }
   const profile=config.profile||JSON.stringify(config.career||{});
   if(ui.store.role==='owner'&&config.ai&&ui.engine?.delivery?.ai){
     if(!validation) return {defer:()=>ui.engine.delivery.ai.assess(job,{...config,profile},ui.store,task)};

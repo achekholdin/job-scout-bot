@@ -8,6 +8,18 @@ export function organize(ui,args){
   const job=id&&store.getJob(id);
   const say=(...args)=>words(language,...args);
   const rows=[];
+  if(action==='cleanup'){
+    const closed=store.trackedIds('saved').filter(x=>store.getJob(x)?.active===false);
+    const approved=ui.session.state?.cleanup;
+    if(id==='confirm'&&approved){
+      const ids=new Set(approved);
+      for(const x of closed) if(ids.has(x)) store.setJobAction(x,'unsave');
+      return ui.replies.send(say('Saved list updated.','Список обновлён.','Списъкът е обновен.')+' /saved');
+    }
+    return ui.showControls(say('Remove closed jobs from Saved? Folders and applications stay.',
+      'Убрать закрытые из сохранённых? Папки и отклики останутся.','Премахване на затворените от запазени? Папките и кандидатурите остават.')+' · '+closed.length,
+      {inline_keyboard:[[key('Confirm deletion','folder cleanup confirm'),key('Cancel','saved')]]},{cleanup:closed});
+  }
   if(action==='rename'||action==='delete'){
     const f=folders[Number(id)-1];
     if(!f) throw Error('Open /folder to select a folder.');

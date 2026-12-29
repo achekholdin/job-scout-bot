@@ -206,3 +206,18 @@ test('digest numbers resolve to job cards and instant has one website link',asyn
   assert.equal(sent[1].m.inline_keyboard[0][0].callback_data,'job show '+job(3).id);
   assert.ok(!sent[1].m.inline_keyboard.flat().some(k=>k.url));
 });
+
+test('optional translation sends one source page without candidate profile or CV',async t=>{
+  const {db,ingest}=setup(t);
+  ingest([{...job(),description:'A'.repeat(1650)+'Second page'}]);
+  db.patch({ai:true,language:'ru',profile:'private profile',resumes:[{text:'private CV'}]});
+  const ui={store:db,engine:{delivery:{ai:{async assess(j,c,u,task){
+    assert.equal(task,'translate');
+    assert.equal(j.description,'Second page');
+    assert.deepEqual(c,{ai:true,profile:'Russian'});
+    return 'Перевод';
+  }}}}};
+  assert.equal(await coach(ui,'translate '+job().id+' 2').defer(),'Перевод');
+  db.allow('77');
+  assert.throws(()=>coach({...ui,store:db.forUser('77')},'translate '+job().id+' 2'),/Enable local AI/);
+});

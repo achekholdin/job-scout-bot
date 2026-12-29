@@ -83,6 +83,7 @@ class UserStore {
     if(!this.getJob(id)) throw Error('Job unavailable');
     this.#scope.activity.schedule(id,kind,due,label);
   }
+  agenda(){return this.#scope.activity.agenda();}
   dueReminder() { return this.#scope.activity.due()||this.#scope.activity.nextTask(); }
   claimReminder(row) { if(row.kind) return this.#scope.activity.moveTask(row,'pending','unconfirmed'); return this.#scope.activity.claim(row); }
   finishReminder(row,result) { if(row.kind) return this.#scope.activity.moveTask(row,'unconfirmed',result); return this.#scope.activity.finish(row,result); }
@@ -100,6 +101,7 @@ class UserStore {
     });
   }
   hideReason(id, reason) { return this.#scope.jobs.hideReason(id, reason); }
+  trackedIds(state){return this.#scope.jobs.trackedIds(state);}
   trackedJobs(state, page, size) { return this.#scope.jobs.tracked(state, page, size); }
   configureDelivery(changes) {
     const repos = this.#scope;

@@ -19,6 +19,7 @@ function endpoint() {
 }
 
 const tasks={
+  translate:'Translate only the job description into the language specified in profile. Preserve numbers, limitations, proper names and meaning. Do not summarize.',
   analyze:'List strengths, missing evidence and working conditions. Quote supporting phrases from the listing.',
   practice:'Prepare three role-specific technical questions, one practice exercise, an HR question, and questions for the employer.',
   letter:'Draft a concise cover letter in the requested language and tone using only the supplied candidate facts.',
@@ -45,7 +46,7 @@ async function evaluate(fetcher,url,body,signal,task) {
   const parsed=JSON.parse(data.message.content);
   if(task){
     if(typeof parsed.answer!=='string'||!parsed.answer.trim()) throw Error('AI schema');
-    return 'AI draft · verify against the listing and your experience\n'+parsed.answer.slice(0,3200);
+    return (task==='translate'?'':'AI draft · verify against the listing and your experience\n')+parsed.answer.slice(0,3200);
   }
   const {score,reason}=parsed;
   if (!(score===null || Number.isFinite(score) && score>=0 && score<=100) ||

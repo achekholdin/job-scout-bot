@@ -1,7 +1,8 @@
-import {countries,pay,mode,fitLabel,state,when,words} from './listing.js';
+import {countries,pay,mode,fitLabel,state,when,words,reasonText} from './listing.js';
 import {score} from './score.js';
 import {evaluate} from '../core.js';
 import {tr} from './i18n.js';
+import {clip} from './evidence.js';
 import {quick,temporary} from './quick.js';
 import {card} from './card.js';
 
@@ -23,7 +24,7 @@ export function browse(ui,cmd,args,options={}) {
   if(route==='saved'||route==='applied'){
     view.page=pageNumber(args);
     view.name=route==='saved'?'Saved jobs':'Applications';
-    view.ids=store.trackedJobs(route,1,-1).map(j=>j.id);
+    view.ids=store.trackedIds(route);
   }else{
     if(!args){
       const active=store.all('searches').filter(s=>s.enabled);
@@ -59,6 +60,7 @@ export function results(ui,args){
   const [action,value]=args.split(' ');
   const refresh=()=>browse(ui,route,searchId?[searchId,1,query].join(' ').trim():'1',{mode:'list',filters:view.filters});
   const show=(text,rows)=>ui.showControls(text,{inline_keyboard:rows},{browse:view});
+  if(action==='resume'&&view.current&&store.getJob(view.current)) return jobCard(ui,'show '+view.current);
   if(action==='refresh') return refresh();
   if(action==='cancel') delete view.draftFilters;
   if(action==='apply'){
@@ -86,8 +88,11 @@ export function results(ui,args){
     return jobCard(ui,'show '+ids[offset]);
   }
   view.mode='list';
+  delete view.current;
+  delete view.undo;
   const pageIds=ids.slice(offset,offset+size);
   const rows=[],buttons=[],items=[];
+  const prefs=config.display||{},compact=prefs.density==='compact';
   for(const id of pageIds){
     const j=store.getJob(id);
     if(!j) continue;
@@ -95,33 +100,43 @@ export function results(ui,args){
     const badges=[marks.includes('saved')?'★':'',marks.includes('applied')?'📨':'',marks.includes('hidden')?'−':''].join('');
     const number=items.length+1;
     const result=search&&evaluate(j,{...temporary(search,view.filters),enabled:true});
-    const details=[fitLabel(score(j,config.career),lang),mode(j,lang),pay(j.salary,lang),countries(j,lang),
-      state(j,lang),when(j.publishedAt,config),result?.kind==='incomplete'&&result.reasons.join(' · ')].filter(Boolean).join(' · ');
-    items.push(number+'. '+badges+j.title.slice(0,90)+'\n'+[j.company?.slice(0,42),j.location?.slice(0,40),details].filter(Boolean).join(' · ').slice(0,size>5?230:380));
+    const offer=[prefs.pay!==false&&pay(j.salary,lang),prefs.mode!==false&&mode(j,lang),
+      state(j,lang),prefs.score!==false&&fitLabel(score(j,config.career),lang),
+      prefs.date!==false&&!compact&&when(j.publishedAt,config),
+      prefs.source!==false&&prefs.density==='detailed'&&j.source,
+      result?.kind==='incomplete'&&reasonText(result.reasons,lang)].filter(Boolean).join(' · ');
+    const company=[clip(j.company,34),!compact&&clip(j.location,30)].filter(Boolean).join(' · ');
+    const details=[company,clip(countries(j,lang),85),offer].filter(Boolean).join(' · ');
+    items.push(number+'. '+badges+clip(j.title,compact?55:90)+'\n'+clip(details,size>5?230:compact?185:380));
     buttons.push(key(String(number),'job show '+id));
   }
-  if(buttons.length) rows.push(buttons);
+  for(let i=0;i<buttons.length;i+=5) rows.push(buttons.slice(i,i+5));
   const nav=[];
   if(view.page>1) nav.push(group('Previous page','page '+(view.page-1)));
   nav.push(group('Refresh results','refresh'));
   if(view.page<pages) nav.push(group('Next page','page '+(view.page+1)));
   rows.push(nav);
   if(items.length) rows.push([group(say('One by one','По одной','Една по една'),'cards'),group(say('Quick review','Быстрый разбор','Бърз преглед'),'quick')]);
-  if(route==='saved') rows.push([key('Folders','folder'),key('Compare','folder comparison'),home()]);
+  if(route==='saved'){
+    rows.push([key('Folders','folder'),key('Compare','folder comparison'),home()]);
+    if(pageIds.some(id=>store.getJob(id)?.active===false)) rows.push([key(say('Remove closed listings','Убрать закрытые','Премахни затворените'),'folder cleanup')]);
+  }
   else rows.push([group(say('Filters','Фильтры','Филтри'),search?'quickfilter':'menu'),home()]);
   if(!items.length) items.push(view.page>1?'No matches on this page. Try the previous page.':route==='new'?'No unviewed matches. Open All matches or set up notifications.':route==='saved'?'No saved jobs yet. Open a job and tap Save.':route==='applied'?'No applications yet. Open a job and tap Mark applied after applying.':'No matches on this page. Try Missing details, broaden your search or enable alerts for new jobs.');
   const heading=[view.filters&&Object.values(view.filters).some(Boolean)?'⚙':null,searchId?name:tr(lang,name),tr(lang,periods[route]),query?.slice(0,120),ids.length+' · '+say('page','стр.','стр.')+' '+view.page+'/'+pages].filter(Boolean).join(' · ');
-  return show(heading+'\n\n'+items.join('\n\n'),rows);
+  const screen=show(heading+'\n\n'+items.map(item=>items.length===1&&!buttons.length?tr(lang,item):item).join('\n\n'),rows);
+  ui.replies.items.at(-1).verbatim=true;
+  return screen;
 }
 
 export function jobCard(ui,args) {
   const {store}=ui;
-  let [action,id,searchId]=args.split(' ');
+  const [action,id,searchId]=args.split(' ');
   const job=store.getJob(id);
   if(!job) throw Error('Job not found');
   const context=ui.session.state?.browse;
   const page=context?.ids.includes(id)?context:null;
-  const search=store.get('searches',searchId||page?.searchId||0);
+  const searchIdForCard=page?.searchId||searchId;
   if(action==='unsave'){
     const {folders=[],language}=store.config();
     const names=folders.filter(f=>f.ids.includes(id)).map(f=>f.name);
@@ -137,6 +152,7 @@ export function jobCard(ui,args) {
   if(page?.size) page.page=Math.floor(page.ids.indexOf(id)/page.size)+1;
   if(action==='next'&&page&&['saved','hidden','applied'].includes(searchId)){
     const next=page.ids[page.ids.indexOf(id)+1];
+    delete page.undo;
     if(!store.marks(id).includes(searchId)){
       store.setJobAction(id,searchId);
       page.undo={id,reverse:{saved:'unsave',hidden:'unhide',applied:'unapply'}[searchId]};
@@ -147,9 +163,9 @@ export function jobCard(ui,args) {
   if(action==='link') return ui.replies.document('listing.txt',[job.url,job.applyUrl].filter(Boolean).join('\n'));
   if(['more','details','why'].includes(action)||/^full\d+$/.test(action)) return card(ui,job,page,action);
   if(action==='show') {
-    store.viewJob(id);
+    if(page?.current!==id||!page) store.viewJob(id);
     if(page) page.current=id;
   }
   else if(!Object.hasOwn(notices,action)||!store.setJobAction(id,action)) throw Error('Job not found');
-  return card(ui,job,page,action,notices[action],search?.id);
+  return card(ui,job,page,action,notices[action],searchIdForCard);
 }

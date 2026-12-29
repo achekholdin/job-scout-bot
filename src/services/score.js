@@ -1,3 +1,5 @@
+import {words} from './listing.js';
+import {tr} from './i18n.js';
 import {phrase,any,remoteEligibility} from '../core.js';
 
 export function score(job,p={}){
@@ -50,6 +52,18 @@ export function ranking(ui,args){
       throw Error('Add a scoring field first, e.g. /career skills SQL');
     ui.store.patch({rank:{sort,min:+min,alert:+alert}});
   }
-  const r=ui.store.config().rank||{};
-  return ui.replies.send('Sort: '+(r.sort||'skills')+' · minimum '+(r.min||0)+'% · alerts '+(r.alert||0)+'%\n/rank score 40 75\nSort by score, skills, recent, published, company or salary. Set up /career first. Reset with /rank skills 0 0.');
+  const config=ui.store.config(),r=config.rank||{};
+  const lang=config.language,say=(...a)=>words(lang,...a);
+  const sort=r.sort||'skills',min=r.min||0,alert=r.alert||0;
+  const key=(text,callback_data)=>({text,callback_data});
+  const update=(label,m,a)=>key(label,'rank '+sort+' '+Math.min(100,Math.max(0,m))+' '+Math.min(100,Math.max(0,a)));
+  const names={score:'Ranking',recent:'Discovered',published:'Published',company:'Company',salary:'Salary',skills:'Preferred skills'};
+  const choices=Object.entries(names).map(([v,name])=>key((v===sort?'✓ ':'')+tr(lang,name),'rank '+v+' '+min+' '+alert));
+  const rows=[choices.slice(0,3),choices.slice(3),
+    [update('−5',min-5,alert),update(say('Results','Выдача','Резултати')+' '+min+'%',min,alert),update('+5',min+5,alert)],
+    [update('−5',min,alert-5),update(tr(lang,'Notifications')+' '+alert+'%',min,alert),update('+5',min,alert+5)],
+    [key(say('Reset','Сбросить','Нулирай'),'rank skills 0 0'),key('My profile','career')],[key('Main menu','menu')]];
+  return ui.showControls([tr(lang,'Ranking')+' · '+tr(lang,names[sort]),
+    say('Changes are saved immediately. Salary order groups like currencies, periods and tax bases.','Изменения сохраняются сразу. Зарплаты сгруппированы по валюте, периоду и налоговой базе.','Промените се запазват веднага. Заплатите са групирани по валута, период и данъчна основа.'),
+    '/rank score 40 75'].join('\n'),{inline_keyboard:rows});
 }

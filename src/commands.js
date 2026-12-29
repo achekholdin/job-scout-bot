@@ -6,6 +6,7 @@ import { defaultSearch, list, evaluate, matches } from './core.js';
 import { boards, boardFromUrl, validBoard, careerSite, sameSource } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
+import {displaySettings} from './services/display.js';
 import {dashboard} from './services/dashboard.js';
 import {words} from './services/listing.js';
 import {localize,tr,localizedHelp} from './services/i18n.js';
@@ -30,6 +31,7 @@ const templates={
 };
 const memberHelp=`${memberIntro}
 
+/display — viewing preferences
 /language — English, Русский, Български
 /stats — activity and exports
 /calendar — interviews
@@ -214,7 +216,7 @@ export class Commands {
     if(cb) {
       let action=cb.data;
       // Reject legacy editor buttons as well as obsolete versions of a live message.
-      if(/^(dialog|filter|remove|draft)(?:\s|@|$)/i.test(action)||/^(companies|weekly|track)(?:\s|@)/i.test(action)) {
+      if(/^(dialog|filter|remove|draft|results)(?:\s|@|$)/i.test(action)||/^(companies|weekly|track|display|rank)(?:\s|@)/i.test(action)) {
         action=dialogAction(session.state,action,msg.message_id);
       }
       const answer={callback_query_id:cb.id};
@@ -686,9 +688,11 @@ class Conversation {
     }
     const owner=this.store.role==='owner';
     try {
+      if(cmd==='menu'&&this.session.state?.browse?.route) return dashboard(this,'',this.session.state.browse);
       if(['start','menu','filters','searches','add','find','incomplete','saved','applied','sources','set','remove'].includes(cmd)) {
         this.session.clear();
       }
+      if(cmd==='display') return displaySettings(this,cb?args:'');
       if(cmd==='results'&&cb) return results(this,args);
       if(cmd==='language'){
         if(['en','ru','bg'].includes(args)) this.store.patch({language:args});

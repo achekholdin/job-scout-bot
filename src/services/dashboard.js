@@ -3,7 +3,7 @@ import {words} from './listing.js';
 import {tr} from './i18n.js';
 const key=(text,callback_data)=>({text,callback_data});
 
-export function dashboard(ui,section){
+export function dashboard(ui,section,browse){
   const {store}=ui,c=store.config(),lang=c.language;
   const say=(...v)=>words(lang,...v);
   if(section){
@@ -15,6 +15,7 @@ export function dashboard(ui,section){
       [key('Followed companies','follow'),key('Excluded companies','companies')]
     ]:[
       [key('Notifications','notifications'),key('Language','language')],
+      [key('Display','display'),key('Ranking','rank')],
       [key('Create search','setup'),key('Searches','filters')],
       [key('Excluded companies','companies'),key('Help','help')]
     ];
@@ -32,6 +33,13 @@ export function dashboard(ui,section){
     'Active searches: '+active+' · Notifications: '+alerts,
     'Saved: '+store.savedCount()+' · '+say('Active applications','Активные отклики','Активни кандидатури')+': '+total,
     'Jobs waiting: '+store.stats().pending,
+    say('Needs attention','Требуют внимания','Изискват внимание')+' · '+store.agenda().length,
     event&&'📅 '+date+' · '+event.title];
-  return ui.replies.send(lines.filter(Boolean).join('\n'),store.role==='owner'?menu:memberMenu);
+  const markup=store.role==='owner'?menu:memberMenu;
+  const text=lines.filter(Boolean).join('\n');
+  if(browse?.ids.length){
+    const resume=key(say('Continue browsing','Продолжить просмотр','Продължи прегледа'),'results resume');
+    return ui.showControls(text,{inline_keyboard:[[resume],...markup.inline_keyboard]},{browse});
+  }
+  return ui.replies.send(text,markup);
 }

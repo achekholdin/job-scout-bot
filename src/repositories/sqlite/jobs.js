@@ -132,6 +132,11 @@ export function createJobRepository(db, userId) {
       return db.prepare("UPDATE job_marks SET reason=? WHERE user_id=? AND job_id=? AND state='hidden'")
         .run(reason, userId, id).changes > 0;
     },
+    trackedIds(state){
+      return db.prepare(`SELECT j.id FROM job_marks a JOIN jobs j ON j.id=a.job_id
+        WHERE a.user_id=? AND a.state=? AND (j.owner_id IS NULL OR j.owner_id=a.user_id)
+        ORDER BY a.updated DESC,j.id`).all(userId,state).map(row=>row.id);
+    },
     tracked(state, page = 1, size = 10) {
       return db.prepare(`SELECT j.data FROM job_marks a JOIN jobs j ON j.id=a.job_id
         WHERE a.user_id=? AND a.state=? AND (j.owner_id IS NULL OR j.owner_id=a.user_id)

@@ -12,7 +12,7 @@ Use a private chat. The owner must grant access to new members. Type /menu to re
 
 **Find jobs** shows active matches. **New jobs** lists matches whose cards you have not opened. Opening a card records your latest view for that job. /day and /week use the date the catalog first discovered the job. **Missing details** lists jobs that would otherwise match but lack required details such as work setup or region.
 
-Each result opens a card with a link, details, and actions. **Next job** and **Previous job** move within a page. **Back to results** repeats the same query and page. Refresh results or reopen /new to remove jobs opened in this session. **Exclude company** hides jobs by normalized company name from your searches and future alerts. Restore up to 100 excluded names individually in /companies. Existing saves and applications remain accessible.
+Each result opens a card with a link, details, and actions. **Next job** and **Previous job** move within a page. **Back to results** restores the ordered result snapshot and the current page. Refresh results or reopen /new to remove jobs opened in this session. **Exclude company** hides jobs by normalized company name from your searches and future alerts. Restore up to 100 excluded names individually in /companies. Existing saves and applications remain accessible.
 
 ## Notifications
 
@@ -64,7 +64,7 @@ Run /diagnose 1 for independent counts of additional matches without each constr
 
 ## 3.0.26 · daily-experience
 
-Create folders with /folder create NAME. Use Folders on a card to toggle membership, Compare to select up to three jobs and Later for reminders. Removing from a folder keeps the saved mark. Save, hide or mark applied and move to the next card in one tap. /rank also supports published, company and salary (raw advertised maximum, without currency or period conversion). Daily digests include role details and current application counts.
+Create folders with /folder create NAME. Use Folders on a card to toggle membership, Compare to select up to three jobs and Later for reminders. Removing from a folder keeps the saved mark. Save, hide or mark applied and move to the next card in one tap. /rank also supports published, company and salary (grouped by currency, period and tax basis, without conversion). Daily digests include role details and current application counts.
 
 
 ## 3.0.27 · company-tracking
@@ -74,7 +74,7 @@ Follow company creates a regular exact-company search in your catalog. Adjust or
 
 ## 3.0.28 · application-crm
 
-Applications now include screening, technical and final interviews, assignments and outcomes. Start over requires confirmation and clears previous application details. Schedule interview provides a command with an explicit UTC offset and duration. One upcoming meeting per application. /calendar export downloads ICS. Reminders are scheduled 24 hours and one hour before the meeting when still in the future. /calendar auto on sets follow-ups seven days after marking applied and three days after entering an interview stage. Notification settings apply.
+Applications now include screening, technical and final interviews, assignments and outcomes. Start over requires confirmation and clears previous application details. Schedule interview now opens a picker. The explicit UTC offset command remains available. One upcoming meeting per application. /calendar export downloads ICS. Reminders are scheduled 24 hours and one hour before the meeting when still in the future. /calendar auto on sets follow-ups seven days after marking applied and three days after entering an interview stage. Notification settings apply.
 
 
 ## 3.0.29 · career-analytics
@@ -150,3 +150,8 @@ The interview picker uses your time zone and checks clock changes. Choose a day,
 ## 3.0.43 · job-evidence
 
 Details prioritizes labelled requirements, responsibilities, optional skills, benefits and hiring steps. Excerpts retain the source language. Full description includes the entire stored text. Why this match distinguishes absent evidence from a confirmed conflict and shows the scoring components.
+
+
+## 3.0.44 · display-preferences
+
+Use Settings → Display or /display. Choose list, cards or quick review, a density and 3, 5 or 10 results per page. Toggle pay, ranking, skills, source, date and work setup. Save to apply, or reset and save to restore defaults. Eligibility and closure warnings stay visible. During an active browsing session /menu offers Continue browsing. /rank offers separate result and alert thresholds. Closed saved jobs can be removed in bulk after confirmation without changing applications or folders. The owner with local AI enabled can request a translation of a stored description page in the selected interface language. Verify machine translations against the original.

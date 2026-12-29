@@ -104,6 +104,10 @@ export function createActivity(db) {
         if(!due) return db.prepare('DELETE FROM job_tasks WHERE user_id=? AND job_id=? AND kind=?').run(userId,id,kind);
         db.prepare("INSERT OR REPLACE INTO job_tasks VALUES(?,?,?,?,'pending',?)").run(userId,id,kind,due,label);
       },
+      agenda:()=>db.prepare(`SELECT m.job_id id,json_extract(j.data,'$.title') title,
+        a.due,a.reminder,m.updated AS appliedAt ${applied}
+        AND ((a.reminder='pending' AND a.due<=?) OR (${stage}='sent' AND m.updated<=?))
+        ORDER BY coalesce(a.due,m.updated),m.job_id`).all(userId,Date.now(),Date.now()-7*86400000),
       nextTask:()=>db.prepare(`SELECT t.job_id id,t.kind,t.due,t.label,json_extract(j.data,'$.title') title
         FROM job_tasks t JOIN jobs j ON j.id=t.job_id WHERE t.user_id=? AND (j.owner_id IS NULL OR j.owner_id=t.user_id)
         AND t.due<=? AND t.state='pending' ORDER BY t.due LIMIT 1`).get(userId,Date.now()),

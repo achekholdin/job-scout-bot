@@ -1,3 +1,4 @@
+import {score} from './score.js';
 import {words} from './listing.js';
 import {tr} from './i18n.js';
 export function temporary(search,filters={}){
@@ -22,6 +23,10 @@ export function quick(ui,view,search,action,value){
     if(selected===undefined) throw Error('Unknown option');
     if(draft[action]===selected) delete draft[action];
     else draft[action]=selected;
+  }
+  if(action==='min'&&draft.min&&score({title:''},config.career).value===null){
+    delete draft.min;
+    throw Error(words(lang,'Set up /career first','Сначала заполните /career','Първо попълнете /career'));
   }
   if(action==='publishedPay') draft.publishedPay=!draft.publishedPay;
   if(action==='savecopy'){

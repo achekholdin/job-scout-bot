@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.33–3.0.44
+
+- Preserve salary bounds, surface remote restrictions and use a consistent offer format.
+- Put the title first, group secondary actions, and preserve the current position when editing a browse message.
+- Add numbered lists, quick review with undo, dashboard sections, filters and display preferences.
+- Link alerts and digest items to cards. Add folder management, criterion-based comparison and company details.
+- Schedule interviews in local time with confirmation. Group labelled sections of the original job description.
+- Add coverage for English, Russian and Bulgarian navigation, long text and incomplete listings.
+
 ## 3.0.21–3.0.32
 
 - Added per-field missing data rules, unread navigation, listing freshness and availability checks.

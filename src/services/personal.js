@@ -1,3 +1,4 @@
+import {words} from './listing.js';
 import {picker} from './calendar.js';
 import {tr} from './i18n.js';
 import {defaultSearch,norm,phrase} from '../core.js';
@@ -13,11 +14,24 @@ const pageOf=value=>/^\d{1,6}$/.test(value)&&Number(value)>0?Number(value):1;
 export function tracker(ui,args) {
   const {store}=ui;
   const [id,action,value]=args.split(' ');
+  const say=(...a)=>words(store.config().language,...a);
+  if(id==='attention'){
+    const page=pageOf(action),all=store.agenda();
+    const rows=all.slice((page-1)*5,page*5).map(j=>[button((j.reminder==='pending'&&j.due<=Date.now()?'⏰ ':'7+ · ')+j.title.slice(0,48),'track '+j.id)]);
+    if(page>1) rows.push([button('Previous page','track attention '+(page-1))]);
+    if(page*5<all.length) rows.push([button('Next page','track attention '+(page+1))]);
+    rows.push([button('Applications','track'),home()]);
+    return ui.showControls(say('Overdue reminders and applications still marked sent after 7 days',
+      'Просроченные напоминания и отклики без изменения статуса от 7 дней',
+      'Просрочени напомняния и изпратени кандидатури без промяна от 7 дни'),keyboard(...rows),{trackBack:'track attention '+page});
+  }
   if(!id) {
     const counts=store.applicationCounts();
     const total=Object.values(counts).reduce((a,b)=>a+b,0);
     const rows=Object.entries(stages).filter(([k])=>counts[k]).map(([key,title])=>button(title+' · '+(counts[key]||0),'track list '+key));
     const groups=[];
+    const due=store.agenda().length;
+    if(due) groups.push([button(say('Needs attention','Требуют внимания','Изискват внимание')+' · '+due,'track attention')]);
     for(let i=0;i<rows.length;i+=2) groups.push(rows.slice(i,i+2));
     return ui.showControls(total?'Applications · '+total:'No applications yet. Open a job and tap Mark applied after applying.',
       keyboard([button('All applications','track list all'),button('Calendar','calendar')],...groups,[button('Find jobs','find'),home()]));
@@ -79,7 +93,7 @@ export function tracker(ui,args) {
       [...(nav.length?[nav]:[]),[track('Back'),home()]]);
   }
   const event=store.meetings().find(e=>e.id===id);
-  const lines=[job.title,job.company,event&&'📅 '+stamp(event.start,zone)+' · '+zone+' · '+event.minutes+' min',tr(store.config().language,stages[item.stage])+' · marked applied '+stamp(item.appliedAt,zone),
+  const lines=[job.title,job.company,event&&'📅 '+stamp(event.start,zone)+' · '+zone+' · '+event.minutes+' min',tr(store.config().language,stages[item.stage]) +say(' · marked applied ',' · отклик отмечен ',' · изпратено ')+stamp(item.appliedAt,zone),
     item.note&&'Note: '+item.note,item.contact&&'Contact: '+item.contact,
     item.due&&'Reminder: '+stamp(item.due,zone)+' · '+item.reminder,
     (event||item.reminder==='pending')&&(!store.deliveryEnabled||store.config().paused)&&'Notifications are off or paused. Enable them to receive your reminder.'];
