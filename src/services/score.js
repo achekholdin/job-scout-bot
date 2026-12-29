@@ -6,7 +6,7 @@ export function score(job,p={}){
   const body=job.title+' '+(job.description||'');
   const gaps=(p.required||[]).filter(skill=>!phrase(body,skill));
   const avoid=(p.avoid||[]).filter(skill=>phrase(body,skill));
-  const conflict=p.country&&job.mode==='remote'&&remoteEligibility(job,p.country)===false;
+  const conflict=p.country&&(job.mode==='remote'||job.remoteCountries?.length)&&remoteEligibility(job,p.country)===false;
   const blocked=Boolean(gaps.length||avoid.length||conflict);
   const lines=[],criteria=[];
   if(conflict) lines.push('Remote unavailable from '+p.country);

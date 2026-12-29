@@ -79,7 +79,7 @@ export function remoteEligibility(job, country) {
     return countries.some(value=>aliases.includes(value));
   }
   const text=`${job.title} ${job.location} ${job.description || ''}`;
-  if (/\b(?:US|USA|United States)\s+only\b/i.test(text)) return country==='US';
+  if (/\bUS\s+[Oo][Nn][Ll][Yy]\b/.test(text)||/\b(?:USA|United States)\s+only\b/i.test(text)) return country==='US';
   if (/\b(?:UK|United Kingdom)\s+only\b/i.test(text)) return country==='GB';
   if (/\bEEA\s+only\b/i.test(text)) return eeaCodes.includes(country);
   if (/\bEU\s+only\b/i.test(text)) return eeaCodes.includes(country)&&!['IS','LI','NO'].includes(country);

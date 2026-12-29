@@ -33,6 +33,7 @@ export function calendar(ui,args){
     else {
       const start=Date.parse(date);
       if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d(Z|[+-]\d\d:\d\d)$/.test(date)||!(start>Date.now())||
+        new Date(date.slice(0,16)+'Z').toISOString().slice(0,16)!==date.slice(0,16)||
         !Number.isInteger(+duration)||duration<1||duration>480||details.join(' ').length>450) throw Error(example);
       store.meeting(id,{start,minutes:+duration,details:details.join(' ')});
     }

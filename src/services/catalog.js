@@ -16,9 +16,17 @@ const mergedFields = ['company','location','description','mode','level','salary'
 
 function savePublications(jobs, items, source, seenAt) {
   const seen = new Set();
+  // A shared application form is not an identifier for a position.
+  const applications=new Map();
+  for (const {id,applyUrl} of items) {
+    if (!applyUrl) continue;
+    const link=idFor(applyUrl);
+    applications.set(link,applications.has(link)&&applications.get(link)!==id?null:id);
+  }
   for (const item of items) {
     if (item.email && !source.private) throw Error('Email requires a private source');
-    const id = jobs.resolveLinks(item.id, item.applyUrl && idFor(item.applyUrl), source.private);
+    const link=item.applyUrl&&idFor(item.applyUrl);
+    const id = jobs.resolveLinks(item.id, link&&applications.get(link)===item.id?link:null, source.private);
     if (seen.has(id)) continue;
     const job = {...item, id, sourceId: source.id};
     if (source.type === 'devbg' && !item.detailFetched) {

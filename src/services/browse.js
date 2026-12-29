@@ -70,8 +70,10 @@ export function results(ui,args){
   }
   if(search&&['quickfilter','mode','pay','min','publishedPay','sort','reset','savecopy'].includes(action)) return quick(ui,view,search,action,value);
   if(action==='page') view.page=pageNumber(value);
+  if(action==='period'&&search&&Object.hasOwn(periods,value))
+    return browse(ui,value,[searchId,1,query].join(' ').trim(),{mode:'list',filters:view.draftFilters||view.filters});
   if(action==='menu'){
-    const rows=Object.entries(periods).map(([k,label])=>[key(label,searchId?[k,searchId,1,query].join(' ').trim():k)]);
+    const rows=Object.entries(periods).map(([k,label])=>[group(label,'period '+k)]);
     if(search) rows.push([key('Edit search','filter '+searchId),key('Search diagnostics','diagnose '+searchId)]);
     return show(name,rows.concat([[group('Back','list'),home()]]));
   }

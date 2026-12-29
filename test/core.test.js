@@ -440,3 +440,10 @@ test('Telegram long polling aborts promptly for Docker SIGTERM shutdown',async()
  const pending=tg.call('getUpdates');tg.abortPolling();
  await assert.rejects(pending,/network error or timeout/);
 });
+
+test('pronouns do not block worldwide roles and explicit country limits apply with unknown mode',async()=>{
+  const {score}=await import('../src/services/score.js');
+  const profile={country:'BG'};
+  assert.equal(score(job(1,{mode:'remote',description:'Remote worldwide. Contact us only by email.'}),profile).blocked,false);
+  assert.equal(score(job(2,{mode:'unknown',remoteCountries:['DE']}),profile).blocked,true);
+});

@@ -469,3 +469,20 @@ test('closed cleanup is confirmed and leaves applications, and overdue follow-up
   await ui.send('/track');await ui.click('Needs attention · 1');
   assert.match(ui.last.text,/Overdue/);
 });
+
+test('changing period keeps temporary conditions and a shared apply form preserves both roles',async t=>{
+  const x=setup(t);
+  x.ingest(['remote','onsite'].map(mode=>normalizeJob({title:'QA Engineer '+mode,mode,
+    url:'https://example.org/'+mode,applyUrl:'https://example.org/careers'})));
+  await x.send('/find');
+  assert.match(x.last.text,/2 · page/);
+  for(const label of ['Filters','Remote','Show results','Filters','Period','Last 24 hours']) await x.click(label);
+  assert.match(x.last.text,/1 · page/);
+  assert.doesNotMatch(x.last.text,/onsite/);
+});
+test('calendar rejects overflow without overwriting an interview',async t=>{
+  const x=setup(t),job=normalizeJob({title:'QA Engineer',url:'https://example.org/1'});
+  x.ingest([job]);x.user.setJobAction(job.id,'applied');
+  for(const d of ['29','31']) await x.send('/calendar add '+job.id+' 2032-02-'+d+'T12:00+02:00 60 Test');
+  assert.equal(x.user.meetings()[0].start,Date.parse('2032-02-29T10:00Z'));
+});
