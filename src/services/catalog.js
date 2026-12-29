@@ -1,4 +1,4 @@
-import {score,fits} from './score.js';
+import {score,fits,blockedByProfile} from './score.js';
 import { evaluate, idFor, matches, norm } from '../core.js';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -212,10 +212,14 @@ export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'ma
     if (job.active === false) continue;
     const evaluation = evaluate(job, filter);
     if (evaluation.kind !== kind) continue;
-    const fit=career||byScore||rank.min?score(job,career):null;
+    // The card renderer scores the visible page. Only hard constraints affect
+    // inclusion when no rating threshold or score ordering is requested.
+    const skipScore=idsOnly&&!byScore&&!rank.min;
+    if(skipScore&&blockedByProfile(job,career)) continue;
+    const fit=!skipScore&&(career||byScore||rank.min)?score(job,career):null;
     if(fit&&!fits(fit,rank.min)) continue;
     if(fit?.label) evaluation.reasons.unshift(fit.label);
-    const item=idsOnly?{id:job.id,salary:job.salary,publishedAt:job.publishedAt,company:job.company}:{...job,evaluation};
+    const item=idsOnly?(sort?{id:job.id,salary:job.salary,publishedAt:job.publishedAt,company:job.company}:{id:job.id}):{...job,evaluation};
     if(sort){results.push(item);continue;}
     if (buckets) {
       // Scores are small integers. Preserve the repository order for ties

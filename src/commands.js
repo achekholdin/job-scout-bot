@@ -266,6 +266,7 @@ export class Commands {
           item.replace=msg.message_id;
         }
         if(plan.clear) session.clear();
+        session.compact(plan.dialog?.browse);
         localize(plan,store.config().language);
         return plan;
       };

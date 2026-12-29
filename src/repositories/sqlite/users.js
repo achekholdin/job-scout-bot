@@ -36,6 +36,7 @@ export function createUserRepository(db, owner, timezone) {
     revoke(id) {
       if (validate(id) !== 'member') return false;
       db.prepare("UPDATE users SET role='blocked' WHERE user_id=?").run(id);
+      db.prepare('DELETE FROM browse_results WHERE user_id=?').run(id);
       db.prepare('DELETE FROM dialog_sessions WHERE user_id=?').run(id);
       db.prepare(`UPDATE telegram_updates SET state='cancelled', payload=NULL
         WHERE user_id=? AND payload IS NOT NULL`).run(id);

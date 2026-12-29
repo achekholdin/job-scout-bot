@@ -486,3 +486,20 @@ test('calendar rejects overflow without overwriting an interview',async t=>{
   for(const d of ['29','31']) await x.send('/calendar add '+job.id+' 2032-02-'+d+'T12:00+02:00 60 Test');
   assert.equal(x.user.meetings()[0].start,Date.parse('2032-02-29T10:00Z'));
 });
+
+test('large result sets keep order outside the dialog and honour profile restrictions',async t=>{
+  const x=setup(t);
+  x.ingest(Array.from({length:160},(_,i)=>normalizeJob({title:'QA Engineer '+i,
+    url:'https://example.org/'+i,description:i%8?'SQL':'PHP'})));
+  x.user.patch({career:{required:['SQL'],skills:['Java']}});
+  await x.send('/find');
+  assert.match(x.last.text,/140 · page/);
+  const state=await x.user.withDialog('77',s=>s.state);
+  assert.ok(state.browse.snapshot);
+  assert.ok(JSON.stringify(state).length<3000);
+  await x.click('Next page');
+  await x.click('1');
+  assert.ok(x.last.text.includes(x.user.getJob(state.browse.ids[5]).title));
+  await x.click('Back to results');
+  assert.match(x.last.text,/page 2/);
+});

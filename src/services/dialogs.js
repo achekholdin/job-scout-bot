@@ -30,6 +30,7 @@ export function createDialogs({sessions, searches, transaction}, active = () => 
   function open(chatId) {
     return {
       state: sessions.load(chatId),
+      compact(view) { sessions.compact(chatId,view,Date.now()+dialogLifetime); },
       save(state) {
         if (!active()) return;
         sessions.save(chatId, state, Date.now() + dialogLifetime);

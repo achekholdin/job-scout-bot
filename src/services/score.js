@@ -2,12 +2,19 @@ import {words} from './listing.js';
 import {tr} from './i18n.js';
 import {phrase,any,remoteEligibility} from '../core.js';
 
-export function score(job,p={}){
+function restrictions(job,p){
   const body=job.title+' '+(job.description||'');
   const gaps=(p.required||[]).filter(skill=>!phrase(body,skill));
   const avoid=(p.avoid||[]).filter(skill=>phrase(body,skill));
   const conflict=p.country&&(job.mode==='remote'||job.remoteCountries?.length)&&remoteEligibility(job,p.country)===false;
-  const blocked=Boolean(gaps.length||avoid.length||conflict);
+  return {body,gaps,avoid,conflict,blocked:Boolean(gaps.length||avoid.length||conflict)};
+}
+export function blockedByProfile(job,p){
+  if(!p?.required?.length&&!p?.avoid?.length&&!p?.country) return false;
+  return restrictions(job,p).blocked;
+}
+export function score(job,p={}){
+  const {body,gaps,avoid,conflict,blocked}=restrictions(job,p);
   const lines=[],criteria=[];
   if(conflict) lines.push('Remote unavailable from '+p.country);
   if(gaps.length) lines.push('Required skills not found: '+gaps.join(', '));
