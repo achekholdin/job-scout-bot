@@ -12,6 +12,7 @@ function setup(t) {
   const msg={chat:{id:77,type:'private'},from:{id:77}};
   let id=0,last;
   const tg={
+    async document(to,file){last={text:file.content,id:++id};return {message_id:id};},
     async send(to,text,markup) {
       last={text,markup,id:++id};
       return {message_id:id};
@@ -238,4 +239,43 @@ test('personal suggestions wait for approval and only change the selected search
   await ui.click('Exclude from QA');
   assert.deepEqual(ui.user.all('searches')[0].exclude,['Senior']);
   assert.deepEqual(ui.store.all('searches')[0].exclude,[]);
+});
+
+test('language changes are per user, preserve callbacks and localize guided setup',async t=>{
+  const ui=setup(t);
+  await ui.send('/language ru');
+  await ui.click('Главное меню');
+  assert.match(ui.last.text,/Активные поиски/);
+  await ui.click('Создать поиск');
+  await ui.click('QA и тестирование');
+  assert.match(ui.last.text,/Шаг 2/);
+  await ui.send('/language bg');
+  await ui.click('Главно меню');
+  assert.match(ui.last.text,/Активни търсения/);
+  assert.equal(ui.store.config().language,undefined);
+  await ui.send('/language en');
+  await ui.click('Main menu');
+  assert.match(ui.last.text,/Active searches/);
+});
+
+test('localized job actions, profile, CV, folder and tracker work in one chat',async t=>{
+  const ui=setup(t);
+  const j=normalizeJob({title:'QA Engineer',company:'Sample',description:'SQL',url:'https://example.com/1'});
+  ui.ingest([j]);
+  await ui.send('/language ru');
+  await ui.send('/career skills SQL');
+  await ui.send('/rank score 50 75');
+  await ui.send('/cv add main SQL');
+  await ui.send('/find');
+  await ui.click('1. Sample · QA Engineer');
+  await ui.click('Работа с резюме');
+  await ui.click('main · 1/1');
+  assert.match(ui.last.text,/SQL/);
+  await ui.send('/find');
+  await ui.click('1. Sample · QA Engineer');
+  await ui.click('Отметить отклик');
+  await ui.click('Управление откликом');
+  await ui.click('Изменить статус');
+  await ui.click('Техническое интервью');
+  assert.equal(ui.user.application(j.id).stage,'technical');
 });

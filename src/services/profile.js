@@ -22,7 +22,9 @@ export function career(ui,args){
   let profile=ui.store.config().career||{};
   if(args){
     profile=editCareer(profile,args);
-    ui.store.patch({career:profile});
+    const rank=ui.store.config().rank;
+    const scorable=['profession','skills','location','regions','mode','level','languages','minimum','desired'].some(k=>profile[k]);
+    ui.store.patch({career:profile,...(!scorable&&rank?{rank:{...rank,min:0,alert:0}}:{})});
   }
   const lines=fields.map(k=>k+' · '+([profile[k]].flat().filter(Boolean).join(', ')||'—'));
   return ui.showControls(['My professional profile',...lines,'',

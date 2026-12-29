@@ -61,9 +61,12 @@ export function cv(ui,args,validation,msg,tg){
     const words=known.filter(w=>phrase(job.title+' '+job.description,w));
     const hits=words.filter(w=>phrase(item.text,w));
     if(store.role==='owner'&&config.ai){
-      if(!validation) return {defer:()=>ui.engine.delivery.ai.assess(job,{...config,profile:item.text},store,action)};
+      if(!validation) return {defer:()=>ui.engine.delivery.ai.assess(job,{...config,profile:'Language: '+(config.language||'en')+'\n'+item.text},store,action)};
       return replies.send(validation.response);
     }
+    const language=config.language||'en';
+    if(action==='letter'&&language==='ru') return replies.send('Здравствуйте!\n\nМеня заинтересовала вакансия «'+job.title+'».'+(hits.length?' В моём резюме указаны навыки, которые вы ищете: '+hits.join(', ')+'.':'')+' Предлагаю обсудить задачи команды и мой опыт.\n\nСпасибо за внимание!');
+    if(action==='letter'&&language==='bg') return replies.send('Здравейте!\n\nКандидатствам за позицията „'+job.title+'“.'+(hits.length?' В автобиографията ми ще намерите следните умения за ролята: '+hits.join(', ')+'.':'')+' Предлагам да обсъдим задачите на екипа и опита си.\n\nБлагодаря!');
     const intro='Dear hiring team,\n\nI am applying for '+job.title+(job.company?' at '+job.company:'')+'. ';
     const body=hits.length?'I would welcome a conversation about '+hits.join(', ')+' and your team’s priorities.':'I would like to discuss how my experience could support your team.';
     if(action==='letter') return replies.send(intro+body+'\n\nThank you for considering my application.');

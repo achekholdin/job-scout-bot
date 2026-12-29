@@ -12,7 +12,7 @@ Use a private chat. The owner must grant access to new members. Type /menu to re
 
 **Find jobs** shows active matches. **New jobs** lists matches whose cards you have not opened. Opening a card records your latest view for that job. /day and /week use the date the catalog first discovered the job. **Missing details** lists jobs that would otherwise match but lack required details such as work setup or region.
 
-Each result opens a card with a link, details, and actions. **Next job** and **Previous job** move within a page. **Back to results** repeats the same query and page. Opening a job can change the unread list. **Exclude company** hides jobs by normalized company name from your searches and future alerts. Restore up to 100 excluded names individually in /companies. Existing saves and applications remain accessible.
+Each result opens a card with a link, details, and actions. **Next job** and **Previous job** move within a page. **Back to results** repeats the same query and page. Refresh results or reopen /new to remove jobs opened in this session. **Exclude company** hides jobs by normalized company name from your searches and future alerts. Restore up to 100 excluded names individually in /companies. Existing saves and applications remain accessible.
 
 ## Notifications
 
@@ -90,3 +90,8 @@ Analyze fit and Prepare interview use skill evidence and excerpts for members. T
 ## 3.0.31 · resume-tools
 
 /cv lists commands. Upload only with caption /cv import NAME, or paste /cv add NAME TEXT. Limit five versions, 2 MB, ten PDF pages, 6000 characters per version. No OCR. /cv skills NAME confirms detected terms. CV tools compares versions, prepares a text draft or a cover letter. Owner AI uses local Ollama when enabled. No application is submitted. /cv delete NAME confirm removes the stored version, not backups or Telegram history.
+
+
+## 3.0.32 · localization
+
+Use /language en, /language ru or /language bg. Menus, guided setup, primary controls, help and common messages follow the account language. Some advanced prompts, diagnostic details, errors and generated text remain in English. Commands and field names stay the same across languages.

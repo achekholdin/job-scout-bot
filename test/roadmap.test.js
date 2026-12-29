@@ -177,3 +177,12 @@ test('PDF text extraction handles a one-page CV',async()=>{
   pdf+=xref+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+pdf.length+'\n%%EOF';
   assert.match(await extractCV(strToU8(pdf)),/Java Engineer/);
 });
+
+test('low fit listings do not consume initial slots and improved profiles of jobs can qualify later',t=>{
+  const {db}=setup(t);
+  db.patch({career:{skills:['SQL']},rank:{alert:90}});
+  const collect=items=>db.ingest(items,db.get('sources',1),[defaultSearch]);
+  const low=Array.from({length:12},(_,i)=>job(i));
+  assert.equal(collect([...low,{...job(20),description:'SQL'}]).queued,1);
+  assert.equal(collect([{...job(1),description:'SQL'}]).queued,1);
+});

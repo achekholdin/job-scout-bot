@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.21–3.0.32
+
+- Added per-field missing data rules, unread navigation, listing freshness and availability checks.
+- Added career profiles, explainable ranking, grouped search terms, synonyms and diagnostics.
+- Expanded digests and job actions with folders, comparisons, reminders, company follows and change alerts.
+- Added application stages, interview calendars, ICS export, activity tracking and CSV/JSON reports.
+- Added interview preparation, optional local AI drafts, CV version management and PDF/DOCX text import.
+- Added per-user English, Russian and Bulgarian navigation. See docs/TELEGRAM_UI.md for commands and limits.
+
 ## 3.0.20
 
 - Added disabled search copies and per-user company exclusions for search, initial matches and delivery.

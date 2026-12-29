@@ -1,3 +1,4 @@
+import {localMarkup,localText,tr} from './i18n.js';
 import {score,fits} from './score.js';
 import { matches, evaluate, quietNow, sleep, norm } from '../core.js';
 import { AssessmentService } from '../ai.js';
@@ -51,7 +52,8 @@ export class Delivery {
     const ids=jobs.map(job=>job.id);
     if (this.stopped || !lease.begin(ids)) return false;
     try {
-      await this.tg.send(user.userId, text, markup);
+      const lang=user.config().language;
+      await this.tg.send(user.userId, changes.digestBatch?text:localText(lang,text), localMarkup(lang,markup));
     } catch (error) {
       this.store.metrics.deliveryErrors++;
       // A timeout does not tell us whether Telegram accepted the message.
@@ -118,7 +120,7 @@ export class Delivery {
       const jobs = [];
       const config=user.config();
       const counts=user.applicationCounts();
-      let text = 'Daily digest · '+day+'\nApplications sent: '+(counts.sent||0)+' · Interviews: '+(counts.interview||0);
+      let text = tr(config.language,'Daily digest')+' · '+day+'\n'+tr(config.language,'Applications sent')+': '+(counts.sent||0)+' · '+tr(config.language,'Interviews')+': '+(counts.interview||0);
       for (const job of user.pending(batch.through)) {
         const hits = this.matching(user,job);
         if (!hits.length) { user.suppress(job.id); continue; }
@@ -175,14 +177,20 @@ export class Delivery {
 
   async remind(user,lease,clock,daily,row) {
     await this.slots.take(user.userId);
+    if(row.kind?.startsWith('meeting')&&!user.meetings().some(m=>m.id===row.id)){
+      if(lease.renew()&&user.claimReminder(row)) user.finishReminder(row,'suppressed');
+      return;
+    }
     if(row.kind==='change'&&(!user.config().watchChanges||!user.marks(row.id).includes('saved')||user.blockedCompanies().has(norm(user.getJob(row.id)?.company)))){
       if(lease.renew()&&user.claimReminder(row)) user.finishReminder(row,'suppressed');
       return;
     }
     if(this.stopped || !ready(user,clock(),daily) || !lease.renew() || !user.claimReminder(row)) return;
     try {
-      await this.tg.send(user.userId,(row.label||'Application follow-up')+' · '+row.title,
-        {inline_keyboard:[[{text:'Open job',callback_data:'job show '+row.id},{text:'Applications',callback_data:'applied'}]]});
+      const lang=user.config().language;
+      await this.tg.send(user.userId,tr(lang,row.label||'Application follow-up')+' · '+row.title,
+        localMarkup(lang,
+        {inline_keyboard:[[{text:'Open job',callback_data:'job show '+row.id},{text:'Applications',callback_data:'applied'}]]}));
     } catch(error) {
       this.store.metrics.deliveryErrors++;
       if(!lease.renew() || error.uncertain) return;

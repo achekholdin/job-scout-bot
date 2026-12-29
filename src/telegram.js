@@ -61,7 +61,7 @@ const personalRows=[
   [key('My week','weekly'),key('Excluded companies','companies')],
   [key('Followed companies','follow'),key('Calendar','calendar')],
   [key('My profile','career'),key('Folders','folder')],
-  [key('Notifications','notifications'),key('Help','help')],
+  [key('Notifications','notifications'),key('Help','help'),key('Language','language')],
 ];
 export const memberMenu={inline_keyboard:personalRows};
 export const menu={inline_keyboard:[...personalRows,[key('Manage bot','admin')]]};

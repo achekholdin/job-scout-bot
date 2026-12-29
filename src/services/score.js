@@ -40,6 +40,8 @@ export function ranking(ui,args){
     const [sort,min,alert,...extra]=args.split(/\s+/);
     if(!['score','skills','recent','published','company','salary'].includes(sort)||extra.length||![min,alert].every(v=>/^(100|\d{1,2})$/.test(v)))
       throw Error('Example: /rank score 40 75');
+    if((+min||+alert)&&score({title:''},ui.store.config().career).value===null)
+      throw Error('Add a scoring field first, e.g. /career skills SQL');
     ui.store.patch({rank:{sort,min:+min,alert:+alert}});
   }
   const r=ui.store.config().rank||{};

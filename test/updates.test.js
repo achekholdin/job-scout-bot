@@ -397,3 +397,19 @@ test('availability preflight keeps journal open until final reply',async t=>{
   assert.match(bot.sent[0].text,/verify/);
   assert.equal(bot.row(1).state,'done');
 });
+
+import {zipSync,strToU8} from 'fflate';
+test('only explicit localized CV imports download files, confirm and export through the journal',async t=>{
+  const bot=setup(t);
+  const bytes=zipSync({'word/document.xml':strToU8('<w:document><w:p><w:t>Playwright</w:t></w:p></w:document>')});
+  let downloads=0,exported;
+  bot.tg.download=async()=>{downloads++;return bytes;};
+  bot.tg.document=async(to,file)=>{exported=file;return {message_id:4};};
+  const upload=(id,caption)=>({update_id:id,message:{...message(id).message,caption,document:{file_id:'ref',file_size:bytes.length}}});
+  bot.receive(message(1,'/language ru'),upload(2,'notes'),upload(3,'/cv import qa'),message(4,'/cv export qa'));
+  await bot.drain();
+  assert.equal(downloads,1);
+  assert.equal(exported.content,'Playwright');
+  assert.equal(bot.row(3).payload,null);
+  assert.equal(bot.row(4).payload,null);
+});

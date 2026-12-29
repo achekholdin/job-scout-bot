@@ -2,7 +2,7 @@ import { resolveUser } from './access.js';
 import { confirmReply, sendReply } from './replies.js';
 
 // Keep only the fields read by Commands. In particular do not persist quoted
-// message bodies, contact details, attachments or Telegram profile metadata.
+// message bodies or Telegram profile metadata. Keep only the file ID and size for explicit CV imports.
 function incoming(store, update) {
   const id = update.update_id;
   if (!Number.isSafeInteger(id) || id<0 || !Number.isSafeInteger(id+1)) throw Error('Invalid update ID');

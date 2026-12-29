@@ -110,7 +110,7 @@ class UserStore {
 
   static matchingQueue(user) {
     return {notifications:user.#scope.notifications, searches:user.all('searches').filter(s=>s.enabled),
-      blocked:user.blockedCompanies()};
+      blocked:user.blockedCompanies(),preferences:user.config()};
   }
   get deliveryEnabled() { return this.role === 'owner' || this.config().deliveryEnabled === true; }
   withDelivery(work) { return withDeliveryLease(this.#scope, this.#active, work); }

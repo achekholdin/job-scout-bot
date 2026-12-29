@@ -6,6 +6,7 @@ import { defaultSearch, list, evaluate, matches } from './core.js';
 import { boards, boardFromUrl, validBoard, careerSite, sameSource } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
+import {localize,tr,localizedHelp} from './services/i18n.js';
 import {cv} from './services/cv.js';
 import {coach} from './services/coach.js';
 import {analytics} from './services/analytics.js';
@@ -27,6 +28,14 @@ const templates={
 };
 const memberHelp=`${memberIntro}
 
+/language — English, Русский, Български
+/stats — activity and exports
+/calendar — interviews
+/cv — resume tools
+/folder — organize jobs
+/rank — sort and filter by fit
+/follow — followed companies
+/diagnose ID — explain results
 /menu — main menu
 /find — find jobs
 /new — jobs you have not opened
@@ -241,6 +250,7 @@ export class Commands {
         if(result?.defer) return result;
         if(result?.board) return result;
         if(plan.clear) session.clear();
+        localize(plan,store.config().language);
         return plan;
       };
       // Only synchronous work runs inside the journal transaction.
@@ -665,6 +675,12 @@ class Conversation {
       if(['start','menu','filters','searches','add','find','incomplete','saved','applied','sources','set','remove'].includes(cmd)) {
         this.session.clear();
       }
+      if(cmd==='language'){
+        if(['en','ru','bg'].includes(args)) this.store.patch({language:args});
+        const lang=this.store.config().language||'en';
+        return this.replies.send(tr(lang,'Language')+' · '+lang,keyboard(
+          [button('English','language en'),button('Русский','language ru'),button('Български','language bg')],[button('Main menu','menu')]));
+      }
       if(cmd==='cv') return cv(this,args,validation,msg,tg);
       if(cmd==='coach') return coach(this,args,validation);
       if(cmd==='stats') return analytics(this,args);
@@ -711,7 +727,7 @@ class Conversation {
       }
       if(cmd==='start') return this.replies.send(
         'Welcome to Job Scout!\n\nFind jobs, save promising roles and track your applications. New accounts start with a QA search. Choose a profession to create your own.\n\n'+memberIntro,
-        keyboard([button('Set up my search','setup')],[button('Browse jobs','find'),button('How it works','help')],[button('Main menu','menu')]));
+        keyboard([button('Set up my search','setup')],[button('Browse jobs','find'),button('How it works','help')],[button('Language','language')],[button('Main menu','menu')]));
       if(cmd==='menu') {
         const active=this.store.all('searches').filter(s=>s.enabled).length;
         const alerts=!this.store.deliveryEnabled?'off':this.store.config().paused?'paused':'on';
@@ -726,7 +742,7 @@ class Conversation {
       if(cmd==='filter') return this.editFilter(args,cb);
       if(cmd==='draft'&&cb) return this.draftAction(args,msg.message_id);
       if(['allow','revoke','users'].includes(cmd)) out=manageAccess(this.store,cmd,args);
-      else if(cmd==='help') out=owner?help:memberHelp;
+      else if(cmd==='help') out=['ru','bg'].includes(this.store.config().language)?localizedHelp(this.store.config().language,owner):owner?help:memberHelp;
       else if(cmd==='cancel'){
         if(input&&this.store.application(input.id)) return tracker(this,input.id);
         if(this.draft) {

@@ -105,14 +105,18 @@ function prepareMatching(queues) {
   return (job,previous,initialized)=>{
     let any = false;
     for (const filter of filters.values()) {
-      filter.hit = matches(job,filter.criteria)
-        && (!previous || previous.active === false || !matches(previous,filter.criteria));
+      filter.hit = matches(job,filter.criteria);
+      filter.alreadyMatched=filter.hit && previous?.active!==false && previous && matches(previous,filter.criteria);
       if (filter.hit) any = true;
     }
     if (!any) return;
     for (const {queue,searches} of plans) {
       if (queue.blocked?.size && queue.blocked.has(norm(job.company||''))) continue;
-      const hits = searches.filter(s=>s.filter.hit).map(({id,name})=>({id,name}));
+      const {career,rank}=queue.preferences||{};
+      const filterProfile=career||rank?.alert;
+      if(filterProfile&&!fits(score(job,career),rank?.alert)) continue;
+      const newlyEligible=filterProfile&&previous&&!fits(score(previous,career),rank?.alert);
+      const hits = searches.filter(s=>s.filter.hit&&(!s.filter.alreadyMatched||newlyEligible)).map(({id,name})=>({id,name}));
       if (!hits.length) continue;
       const send = initialized || queue.queued < 10;
       // INSERT OR IGNORE enforces uniqueness without a lookup for every miss.
@@ -123,7 +127,7 @@ function prepareMatching(queues) {
 
 export function seedDelivery({jobs, searches, notifications, enabledSourceIds, settings}) {
   const enabled = enabledSourceIds();
-  const queue = {notifications, searches:searches.all().filter(s => s.enabled), queued:0,
+  const queue = {notifications, preferences:settings.config(), searches:searches.all().filter(s => s.enabled), queued:0,
     blocked:new Set(settings.blockedCompanies().map(norm))};
   if (!queue.searches.length || !enabled.size) return 0;
   const enqueue = prepareMatching([queue]);
@@ -152,7 +156,7 @@ export function ingest({sources, jobs, notifications, transaction, settings}, it
       }
     }
 
-    const queues = [{notifications, searches, queued:0,blocked:new Set((settings?.blockedCompanies?.()||[]).map(norm))}];
+    const queues = [{notifications, preferences:settings?.config?.(), searches, queued:0,blocked:new Set((settings?.blockedCompanies?.()||[]).map(norm))}];
     if (!current.private) {
       for (const member of members) queues.push({...member, queued:0});
     }
