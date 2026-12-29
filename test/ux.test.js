@@ -124,7 +124,8 @@ test('cards return to the same query and page, undo marks and isolate views by u
   await ui.send('/find '+search.id+' 2 '+query);
   assert.match(ui.last.text,/page 2/);
   const title=ui.last.markup.inline_keyboard[0][0].text;
-  assert.match(title,/Team/);
+  assert.match(ui.last.text,/Team/);
+  assert.equal(title,'1');
   await ui.click(title);
   assert.match(ui.last.text,/Selenium/);
   assert.ok(ui.last.markup.inline_keyboard[0][0].url.startsWith('https://'));
@@ -174,7 +175,7 @@ test('excluding a company is personal, applies to new imports and can be reverse
   ui.user.configureDelivery({quiet:'off'});
   ui.ingest([companyJob(1)]);
   await ui.send('/find');
-  await ui.click('1. Example · QA Engineer');
+  await ui.click('1');
   await ui.click('Save');
   await ui.click('More');
   await ui.click('Exclude company');
@@ -196,7 +197,7 @@ test('application details, status history, replies and follow-up are private',as
   const job=normalizeJob({title:'QA Engineer',company:'One',url:'https://example.org/a'});
   ui.ingest([job]);
   await ui.send('/find');
-  await ui.click('1. One · QA Engineer');
+  await ui.click('1');
   for(const label of ['Mark applied','Manage application','Change status','Interview','Edit note']) await ui.click(label);
   const prompt=ui.last.id;
   await ui.send('Wrong reply',prompt+1);
@@ -269,13 +270,13 @@ test('localized job actions, profile, CV, folder and tracker work in one chat',a
   await ui.send('/rank score 50 75');
   await ui.send('/cv add main SQL');
   await ui.send('/find');
-  await ui.click('1. Sample · QA Engineer');
+  await ui.click('1');
   await ui.click('Ещё');
   await ui.click('Работа с резюме');
   await ui.click('main · 1/1');
   assert.match(ui.last.text,/SQL/);
   await ui.send('/find');
-  await ui.click('1. Sample · QA Engineer');
+  await ui.click('1');
   await ui.click('Отметить отклик');
   await ui.click('Управление откликом');
   await ui.click('Изменить статус');
@@ -312,4 +313,23 @@ test('navigation through compare and later preserves the message and page',async
   }
   await ui.click('Back to results');
   assert.equal(ui.last.id,message);
+});
+
+test('stable review order spans pages, quick actions undo and refresh',async t=>{
+  const ui=setup(t);
+  ui.ingest(Array.from({length:11},(_,i)=>normalizeJob({title:'QA Engineer '+i,url:'https://example.org/'+i})));
+  await ui.send('/new');
+  assert.match(ui.last.text,/page 1\/3/);
+  assert.equal(ui.last.markup.inline_keyboard.length,4);
+  await ui.click('Quick review');
+  for(let i=0;i<5;i++) await ui.click('Hide & next');
+  assert.match(ui.last.text,/6 \/ 11/);
+  await ui.click('Undo last action');
+  assert.match(ui.last.text,/5 \/ 11/);
+  assert.equal(ui.user.trackedJobs('hidden').length,4);
+  await ui.click('Next job');
+  await ui.click('Back to results');
+  assert.match(ui.last.text,/page 2\/3/);
+  await ui.click('Refresh results');
+  assert.match(ui.last.text,/5 · page 1\/1/);
 });

@@ -1,34 +1,30 @@
-import {countries,pay,mode} from './listing.js';
-import {freshness} from './freshness.js';
+import {countries,pay,mode,fitLabel,state,when,words} from './listing.js';
+import {score} from './score.js';
+import {evaluate} from '../core.js';
+import {tr} from './i18n.js';
 import {card} from './card.js';
 
 const key=(text,callback_data)=>({text,callback_data});
 const home=()=>key('Main menu','menu');
 const periods={new:'Unviewed jobs',day:'Last 24 hours',week:'Last 7 days',find:'All matches',incomplete:'Missing details'};
-const summary=(j,lang)=>[j.company,j.location,mode(j,lang),countries(j,lang),pay(j.salary,lang)].filter(Boolean).join(' · ');
-const label=(j,i)=>`${i+1}. ${j.company?j.company.slice(0,20)+' · ':''}${j.title.slice(0,40)}`;
+const group=(text,cmd)=>key(text,'results '+cmd);
 function pageNumber(value) {
   const page=Number(value||1);
   if(!Number.isSafeInteger(page)||page<1||page>10000) throw Error('Enter a page number from 1 to 10000.');
   return page;
 }
 
-// Page context is held in the existing per-chat session. Long queries and
-// lists of job IDs never have to fit in the Telegram callback payload.
-export function browse(ui,cmd,args) {
+export function browse(ui,cmd,args,options={}) {
   const {store}=ui;
-  const tracked=cmd==='saved'||cmd==='applied';
+  const config=store.config();
   const route=cmd==='preview'?'find':cmd;
-  let unread,search,page,jobs,hasMore,heading,link;
-  const rows=[];
-  if(tracked) {
-    page=pageNumber(args);
-    jobs=store.trackedJobs(cmd,page,5);
-    hasMore=jobs.length===5&&store.trackedJobs(cmd,page+1,5).length>0;
-    heading=cmd==='saved'?'Saved jobs':'Applications';
-    link=n=>cmd+' '+n;
-  } else {
-    if(!args) {
+  const view={route,size:config.display?.size||5,mode:config.display?.view||'list',...options};
+  if(route==='saved'||route==='applied'){
+    view.page=pageNumber(args);
+    view.name=route==='saved'?'Saved jobs':'Applications';
+    view.ids=store.trackedJobs(route,1,-1).map(j=>j.id);
+  }else{
+    if(!args){
       const active=store.all('searches').filter(s=>s.enabled);
       if(!active.length) return ui.showFilters('Enable or create a search.\n\n');
       if(active.length>1) return ui.showControls('Choose a search',{inline_keyboard:[
@@ -36,47 +32,74 @@ export function browse(ui,cmd,args) {
       args=String(active[0].id);
     }
     const [id,...parts]=args.split(/\s+/);
-    search=store.get('searches',id);
+    const search=store.get('searches',id);
     if(!search) return ui.showFilters('Search not found. Choose an available search.\n');
-    page=pageNumber(/^\d+$/.test(parts[0])?parts.shift():1);
-    const query=parts.join(' ');
-    const target=(action,n)=>[action,search.id,n,query].join(' ').trim();
-    link=n=>target(route,n);
-    const partial=route==='incomplete';
-    if(route==='new') {
-      unread=ui.session.state?.browse?.unread||[];
-      rows.push([key('Refresh results','refreshnew '+id+' 1 '+query)]);
-    }
-    ({jobs,hasMore}=store.catalog(search,page,5,query,partial?'incomplete':'match',unread?{unread}:route));
-    heading=search.name+' · '+periods[route]+(query?' · '+query.slice(0,120):'');
-    if(store.role==='owner') {
-      const last=Math.max(0,...store.all('sources').filter(s=>s.enabled).map(s=>s.lastSuccess||0));
-      if(last) heading+='\nLast source update: '+new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'short',timeZone:store.config().timezone}).format(last);
-    }
-    const choices=Object.entries(periods).filter(([k])=>k!==route).map(([k,name])=>key(name,target(k,1)));
-    rows.push([key('Search diagnostics','diagnose '+id)]);
-    rows.push(choices.slice(0,2),choices.slice(2),[key('Edit search','filter '+search.id),key('Notifications','notifications')]);
+    view.page=pageNumber(/^\d+$/.test(parts[0])?parts.shift():1);
+    view.query=parts.join(' ');
+    view.searchId=search.id;
+    view.name=search.name;
+    view.ids=store.catalog(search,1,Number.MAX_SAFE_INTEGER,view.query,route==='incomplete'?'incomplete':'match',route,true).jobs.map(j=>j.id);
   }
-  const lines=jobs.map((j,i)=>{
-    const date=j.publishedAt&&Number.isFinite(Date.parse(j.publishedAt))?new Date(j.publishedAt).toISOString().slice(0,10):'';
-    const details=[summary(j,store.config().language),freshness(j),date,j.source?.startsWith('Adzuna ')?'Adzuna':'',j.evaluation?.reasons.join(' · ')].filter(Boolean);
-    return [`${i+1}. ${j.title}${j.active===false?' (closed)':''}`,details.join(' · ').slice(0,320)].join('\n');
-  });
+  view.back='results list';
+  ui.session.state={...ui.session.state,browse:view};
+  return results(ui,view.mode);
+}
+
+export function results(ui,args){
+  const view=ui.session.state?.browse;
+  if(!view?.route) throw Error('Open /find to start a new list.');
+  const {store}=ui,config=store.config(),lang=config.language;
+  const say=(...a)=>words(lang,...a);
+  const {name,ids,route,size,query,searchId}=view;
+  const search=searchId&&store.get('searches',searchId);
+  const [action,value]=args.split(' ');
+  const refresh=()=>browse(ui,route,searchId?[searchId,1,query].join(' ').trim():'1',{mode:'list'});
+  const show=(text,rows)=>ui.showControls(text,{inline_keyboard:rows},{browse:view});
+  if(action==='refresh') return refresh();
+  if(action==='page') view.page=pageNumber(value);
+  if(action==='menu'){
+    const rows=Object.entries(periods).map(([k,label])=>[key(label,searchId?[k,searchId,1,query].join(' ').trim():k)]);
+    if(search) rows.push([key('Edit search','filter '+searchId),key('Search diagnostics','diagnose '+searchId)]);
+    return show(name,rows.concat([[group('Back','list'),home()]]));
+  }
+  if(action==='undo'&&view.undo){
+    const {id,reverse}=view.undo;
+    store.setJobAction(id,reverse);
+    delete view.undo;
+    return jobCard(ui,'show '+id);
+  }
+  const pages=Math.max(1,Math.ceil(ids.length/size));
+  const offset=(view.page-1)*size;
+  if(['cards','quick'].includes(action)&&ids[offset]){
+    view.mode=action;
+    return jobCard(ui,'show '+ids[offset]);
+  }
+  view.mode='list';
+  const pageIds=ids.slice(offset,offset+size);
+  const rows=[],buttons=[],items=[];
+  for(const id of pageIds){
+    const j=store.getJob(id);
+    if(!j) continue;
+    const marks=store.marks(id);
+    const badges=[marks.includes('saved')?'★':'',marks.includes('applied')?'📨':'',marks.includes('hidden')?'−':''].join('');
+    const number=items.length+1;
+    const result=search&&evaluate(j,{...search,enabled:true});
+    const details=[fitLabel(score(j,config.career),lang),mode(j,lang),pay(j.salary,lang),countries(j,lang),
+      state(j,lang),when(j.publishedAt,config),result?.kind==='incomplete'&&result.reasons.join(' · ')].filter(Boolean).join(' · ');
+    items.push(number+'. '+badges+j.title.slice(0,90)+'\n'+[j.company?.slice(0,42),j.location?.slice(0,40),details].filter(Boolean).join(' · ').slice(0,size>5?230:380));
+    buttons.push(key(String(number),'job show '+id));
+  }
+  if(buttons.length) rows.push(buttons);
   const nav=[];
-  if(page>1) nav.push(key('Previous page',link(page-1)));
-  if(hasMore&&page<10000) nav.push(key('Next page',link(page+1)));
-  if(nav.length) rows.unshift(nav);
-  rows.unshift(...jobs.map((j,i)=>[key(label(j,i),'job show '+j.id)]));
-  if(!jobs.length) {
-    if(page>1) lines.push('No matches on this page. Try the previous page.');
-    else if(tracked) lines.push(cmd==='saved'?'No saved jobs yet. Open a job and tap Save.':'No applications yet. Open a job and tap Mark applied after applying.');
-    else if(route==='new') lines.push('No unviewed matches. Open All matches or set up notifications.');
-    else if(route==='incomplete') lines.push('No jobs with missing details match this search.');
-    else lines.push('No matches on this page. Try Missing details, broaden your search or enable alerts for new jobs.');
-  }
-  rows.push([key(tracked?'Find jobs':'Searches',tracked?'find':'filters'),home()]);
-  return ui.showControls(heading+' · page '+page+'\n\n'+lines.join('\n\n'),{inline_keyboard:rows},
-    {browse:{unread,ids:jobs.map(j=>j.id),back:link(page),searchId:search?.id}});
+  if(view.page>1) nav.push(group('Previous page','page '+(view.page-1)));
+  nav.push(group('Refresh results','refresh'));
+  if(view.page<pages) nav.push(group('Next page','page '+(view.page+1)));
+  rows.push(nav);
+  if(items.length) rows.push([group(say('One by one','По одной','Една по една'),'cards'),group(say('Quick review','Быстрый разбор','Бърз преглед'),'quick')]);
+  rows.push([group(say('Filters','Фильтры','Филтри'),'menu'),home()]);
+  if(!items.length) items.push(view.page>1?'No matches on this page. Try the previous page.':route==='new'?'No unviewed matches. Open All matches or set up notifications.':route==='saved'?'No saved jobs yet. Open a job and tap Save.':route==='applied'?'No applications yet. Open a job and tap Mark applied after applying.':'No matches on this page. Try Missing details, broaden your search or enable alerts for new jobs.');
+  const heading=[searchId?name:tr(lang,name),tr(lang,periods[route]),query?.slice(0,120),ids.length+' · '+say('page','стр.','стр.')+' '+view.page+'/'+pages].filter(Boolean).join(' · ');
+  return show(heading+'\n\n'+items.join('\n\n'),rows);
 }
 
 export function jobCard(ui,args) {
@@ -88,18 +111,21 @@ export function jobCard(ui,args) {
   const page=context?.ids.includes(id)?context:null;
   const search=store.get('searches',searchId||page?.searchId||0);
   const notices={saved:'Job saved.',unsave:'Removed from saved jobs.',applied:'Application recorded.',unapply:'Application mark removed.',hidden:'Job hidden from search.',unhide:'Job restored.'};
+  if(page?.size) page.page=Math.floor(page.ids.indexOf(id)/page.size)+1;
   if(action==='next'&&page&&['saved','hidden','applied'].includes(searchId)){
     const next=page.ids[page.ids.indexOf(id)+1];
-    if(next){
+    if(!store.marks(id).includes(searchId)){
       store.setJobAction(id,searchId);
-      return jobCard(ui,'show '+next);
+      page.undo={id,reverse:{saved:'unsave',hidden:'unhide',applied:'unapply'}[searchId]};
     }
+    if(next) return jobCard(ui,'show '+next);
+    return card(ui,store.getJob(id),page,'show',notices[searchId]);
   }
   if(action==='link') return ui.replies.document('listing.txt',[job.url,job.applyUrl].filter(Boolean).join('\n'));
   if(['more','details','why'].includes(action)||/^full\d+$/.test(action)) return card(ui,job,page,action);
   if(action==='show') {
     store.viewJob(id);
-    if(page?.unread&&!page.unread.includes(id)) page.unread.push(id);
+    if(page) page.current=id;
   }
   else if(!Object.hasOwn(notices,action)||!store.setJobAction(id,action)) throw Error('Job not found');
   return card(ui,job,page,action,notices[action],search?.id);

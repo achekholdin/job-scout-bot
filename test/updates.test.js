@@ -373,7 +373,7 @@ test('application notes bind to the confirmed Telegram prompt across a journal r
   a.store.ingest([job],a.store.get('sources',1),[]);
   a.receive(message(1,'/find'));
   await a.drain();
-  for(const [index,label] of ['1. QA Engineer','Mark applied','Manage application','Edit note'].entries()) {
+  for(const [index,label] of ['1','Mark applied','Manage application','Edit note'].entries()) {
     const button=a.sent.at(-1).markup.inline_keyboard.flat().find(b=>b.text===label);
     assert.ok(button,label);
     a.receive(click(index+2,button.callback_data,a.sent.length));

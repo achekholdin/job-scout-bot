@@ -179,7 +179,7 @@ export function ingest({sources, jobs, notifications, transaction, settings}, it
   });
 }
 
-export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'match', period,blocked,{career,rank={}}={}) {
+export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'match', period,blocked,{career,rank={}}={},idsOnly=false) {
   if(period==='diagnose') return diagnose(jobs,search,blocked,career,rank);
   const results = [];
   const offset = (page - 1) * size;
@@ -202,18 +202,19 @@ export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'ma
     const fit=career||byScore||rank.min?score(job,career):null;
     if(fit&&!fits(fit,rank.min)) continue;
     if(fit?.label) evaluation.reasons.unshift(fit.label);
-    if(sort){results.push({...job,evaluation});continue;}
+    const item=idsOnly?{id:job.id,salary:job.salary,publishedAt:job.publishedAt,company:job.company}:{...job,evaluation};
+    if(sort){results.push(item);continue;}
     if (buckets) {
       // Scores are small integers. Preserve the repository order for ties
       // and only retain enough entries per score to satisfy this page.
       const bucket = buckets[byScore?(fit.value??0):evaluation.skills.length];
-      if (bucket.length < limit) bucket.push({...job,evaluation});
+      if (bucket.length < limit) bucket.push(item);
       if (buckets.at(-1).length === limit) break;
       continue;
     }
     if (skip > 0) { skip--; continue; }
     if (results.length === size) return {jobs: results, hasMore: true};
-    results.push({...job, evaluation});
+    results.push(item);
   }
   if(sort) return {jobs:results.sort(sort).slice(offset,offset+size),hasMore:results.length>offset+size};
   if (!buckets) return {jobs: results, hasMore: false};

@@ -49,7 +49,7 @@ class UserStore {
     this.#collection(table).remove(id);
   }
 
-  catalog(search, page, size, query, kind, period) {
+  catalog(search, page, size, query, kind, period,idsOnly=false) {
     // Both text queries and wizard previews can scan the entire catalog.
     if (this.role === 'member') {
       const now = Date.now();
@@ -58,7 +58,7 @@ class UserStore {
       if (!this.#scope.usage.take('catalog')) throw Error('Daily catalog limit reached. Access resumes at 00:00 UTC.');
       this.#catalogReads.push(now);
     }
-    return catalog(this.#scope.jobs, search, page, size, query, kind, period,this.blockedCompanies(),this.config());
+    return catalog(this.#scope.jobs, search, page, size, query, kind, period,this.blockedCompanies(),this.config(),idsOnly);
   }
   blockedCompanies() { return new Set(this.#scope.settings.blockedCompanies().map(norm)); }
   application(id) { return this.#scope.activity.application(id); }

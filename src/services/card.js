@@ -63,6 +63,10 @@ export function card(ui,job,page,action,notice,searchId){
   const save=button(saved?'✓ Unsave':'Save',saved?'unsave':'saved');
   rows.push([save,...(applied?[history]:open?[button('Mark applied','applied')]:[key('Similar jobs','follow similar '+id)])]);
   rows.push([button(say('Details','Подробнее','Подробности'),'details'),more]);
+  if(page?.mode==='quick'&&open){
+    rows.splice(1,1,['saved','hidden','applied'].map((a,i)=>key(['Save & next','Hide & next','Applied & next'][i],'job next '+id+' '+a)));
+  }
+  if(page?.undo) rows.push([key(say('Undo last action','Отменить действие','Отмени действието'),'results undo')]);
   const nav=[];
   if(page&&index>0) nav.push(move('Previous job',-1));
   nav.push(key(page?'Back to results':'Find jobs',page?.back||'find'));

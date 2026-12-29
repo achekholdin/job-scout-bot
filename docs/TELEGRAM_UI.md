@@ -115,3 +115,8 @@ The primary card starts with the title. Details provides the complete stored des
 ## 3.0.36 · navigation
 
 Browse controls update the same Telegram message. A rejected edit falls back to a newly bound message. Alerts and reply prompts stay separate. Comparison, folders and reminders keep the current page.
+
+
+## 3.0.37 · result-views
+
+Lists now use numbered buttons, a count and a stable snapshot of ordered IDs. Open one job, browse one by one, or choose Quick review to mark and advance with Undo. Refresh results rebuilds the list.

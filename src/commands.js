@@ -18,7 +18,7 @@ import {ranking} from './services/score.js';
 import {career} from './services/profile.js';
 import {checkListing} from './services/freshness.js';
 import {follow,companies,tracker,weekly} from './services/personal.js';
-import {browse,jobCard} from './services/browse.js';
+import {browse,jobCard,results} from './services/browse.js';
 import { menu, memberMenu, adminMenu } from './telegram.js';
 const memberIntro='Search public jobs and set up alerts. When alerts are enabled, employers’ sites may receive your search terms.';
 const templates={
@@ -688,6 +688,7 @@ class Conversation {
       if(['start','menu','filters','searches','add','find','incomplete','saved','applied','sources','set','remove'].includes(cmd)) {
         this.session.clear();
       }
+      if(cmd==='results'&&cb) return results(this,args);
       if(cmd==='language'){
         if(['en','ru','bg'].includes(args)) this.store.patch({language:args});
         const lang=this.store.config().language||'en';
