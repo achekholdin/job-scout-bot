@@ -250,6 +250,18 @@ export class Commands {
         const result=conversation.handle({...msg,text},cb,validation,this.tg);
         if(result?.defer) return result;
         if(result?.board) return result;
+        const prior=session.state;
+        const item=plan.items[0];
+        if(cb&&prior?.browse&&plan.dialog&&!plan.clear&&!plan.dialog.browse&&
+          /^\/(folder|track|cv|follow|companies|career|diagnose)\b/.test(text)){
+          plan.dialog.browse=prior.browse;
+        }
+        // Only replace an authenticated dialog. Never overwrite an incoming alert or a prompt.
+        if(cb?.data.startsWith('dialog ')&&prior?.controlsId===msg.message_id&&
+          plan.items.length===1&&plan.dialog?.controlsId===item.id&&!item.edit&&
+          (prior.browse||plan.dialog.browse)&&item.markup?.inline_keyboard){
+          item.replace=msg.message_id;
+        }
         if(plan.clear) session.clear();
         localize(plan,store.config().language);
         return plan;

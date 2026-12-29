@@ -296,3 +296,20 @@ test('title first, four action rows and complete paged description',async t=>{
   await ui.click('Next page');
   assert.match(ui.last.text,/END/);
 });
+
+test('navigation through compare and later preserves the message and page',async t=>{
+  const ui=setup(t);
+  ui.ingest([1,2].map(i=>normalizeJob({title:'QA Engineer '+i,url:'https://example.org/'+i})));
+  await ui.send('/new');
+  const message=ui.last.id;
+  await ui.click(ui.last.markup.inline_keyboard[0][0].text);
+  for(const action of ['Compare','Later']){
+    await ui.click('More');
+    await ui.click(action);
+    await ui.click('Return to job');
+    assert.equal(ui.last.id,message);
+    assert.ok(ui.last.markup.inline_keyboard.flat().some(b=>b.text==='Next job'));
+  }
+  await ui.click('Back to results');
+  assert.equal(ui.last.id,message);
+});

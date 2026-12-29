@@ -19,8 +19,18 @@ export class Replies {
   }
 }
 
-export function sendReply(tg, userId, item) {
+export async function sendReply(tg, userId, item) {
   if(item.document) return tg.document(userId,item.document);
+  if(item.replace){
+    try{
+      await tg.call('editMessageText',{chat_id:userId,message_id:item.replace,
+        text:item.text.slice(0,4000),reply_markup:item.markup,link_preview_options:{is_disabled:true}});
+      return {message_id:item.replace};
+    }catch(error){
+      if(error.status!==400||error.uncertain) throw error;
+      // Only a definitive refusal permits a new message.
+    }
+  }
   if (item.edit) return tg.call('editMessageText', {
     chat_id:userId, message_id:item.edit, text:item.text, reply_markup:item.markup,
   });

@@ -28,7 +28,9 @@ function setup(t, offset=0) {
       sent.push({to,text,markup});
       return {message_id:sent.length};
     },
-    async call() {},
+    async call(method,data) {
+      if(method==='editMessageText') sent[data.message_id-1]={to:data.chat_id,text:data.text,markup:data.reply_markup};
+    },
   };
   const engine={};
   let store,processor;

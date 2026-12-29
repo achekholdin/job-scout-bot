@@ -110,3 +110,8 @@ The same pay formatter is used in search, comparison, cards and alerts. Amounts 
 ## 3.0.35 · compact-card
 
 The primary card starts with the title. Details provides the complete stored description in pages. More opens secondary actions, CV tools, reminders, company controls and undo.
+
+
+## 3.0.36 · navigation
+
+Browse controls update the same Telegram message. A rejected edit falls back to a newly bound message. Alerts and reply prompts stay separate. Comparison, folders and reminders keep the current page.

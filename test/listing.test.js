@@ -31,3 +31,16 @@ test('localized offer units, country and time zone',()=>{
   assert.match(when('2026-01-01T23:00Z',{language:'ru',timezone:'Europe/Sofia'}),/2 янв/);
   assert.match(fitLabel({label:'94% match · 100% data'},'bg'),/съвпадение/);
 });
+
+import {sendReply,confirmReply} from '../src/services/replies.js';
+test('rejected edits rebind controls, ambiguous edits never resend',async()=>{
+  let sends=0;
+  const tg={async call(){throw {status:400}},async send(){sends++;return {message_id:12}}};
+  const item={id:-1,text:'Card',replace:5};
+  const plan={items:[item],dialog:{controlsId:-1}};
+  confirmReply(plan,await sendReply(tg,1,item));
+  assert.equal(plan.dialog.controlsId,12);
+  tg.call=async()=>{throw {uncertain:true}};
+  await assert.rejects(sendReply(tg,1,item));
+  assert.equal(sends,1);
+});
