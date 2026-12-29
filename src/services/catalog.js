@@ -1,3 +1,4 @@
+import {score,fits} from './score.js';
 import { evaluate, idFor, matches, norm } from '../core.js';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -164,10 +165,11 @@ export function ingest({sources, jobs, notifications, transaction, settings}, it
   });
 }
 
-export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'match', period,blocked) {
+export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'match', period,blocked,{career,rank={}}={}) {
   const results = [];
   const offset = (page - 1) * size;
-  const buckets = search.skills?.length ? Array.from({length:search.skills.length+1},()=>[]) : null;
+  const byScore=rank.sort==='score';
+  const buckets = byScore?Array.from({length:101},()=>[]):rank.sort!=='recent'&&search.skills?.length ? Array.from({length:search.skills.length+1},()=>[]) : null;
   const limit = offset + size + 1;
   const filter = {...search, enabled: true};
   let skip = offset;
@@ -176,10 +178,13 @@ export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'ma
     if (job.active === false) continue;
     const evaluation = evaluate(job, filter);
     if (evaluation.kind !== kind) continue;
+    const fit=career||byScore||rank.min?score(job,career):null;
+    if(fit&&!fits(fit,rank.min)) continue;
+    if(fit?.label) evaluation.reasons.unshift(fit.label);
     if (buckets) {
       // Scores are small integers. Preserve the repository order for ties
       // and only retain enough entries per score to satisfy this page.
-      const bucket = buckets[evaluation.skills.length];
+      const bucket = buckets[byScore?(fit.value??0):evaluation.skills.length];
       if (bucket.length < limit) bucket.push({...job,evaluation});
       if (buckets.at(-1).length === limit) break;
       continue;

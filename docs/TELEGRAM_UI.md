@@ -50,3 +50,8 @@ Cards show the last sighting. After 7 days the listing is unverified, after 30 p
 ## 3.0.23 · professional-profile
 
 Use /career for profile fields and examples. Separate skills, required, avoid, mode, contract, regions, languages and level with commas. Use years for experience per technology. The profile belongs to your account and is separate from the owner's /profile AI text. Avoid sensitive information.
+
+
+## 3.0.24 · match-score
+
+Use /rank score 40 75 to sort by fit, require 40% in results and 75% for notifications. /rank skills 0 0 restores defaults. Required and avoid terms in /career always filter matches. Only configured criteria contribute. Missing evidence earns zero points. Data percentage shows the share of weighted criteria with evidence. Scores are keyword heuristics, not hiring probabilities.

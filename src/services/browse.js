@@ -1,3 +1,4 @@
+import {score} from './score.js';
 import {freshness} from './freshness.js';
 import {evaluate} from '../core.js';
 import {jobActions,jobMessage} from '../telegram.js';
@@ -110,6 +111,7 @@ export function jobCard(ui,args) {
     if(navigate.length) rows.push(navigate);
   }
   rows.push([key(page?'Back to results':'Find jobs',page?.back||'find'),home()]);
-  const text=jobMessage(job,match?[search.name]:[],match?why.reasons.join(' · '):why?'Search settings have changed.':'',true);
+  const fit=score(job,store.config().career);
+  const text=[fit.label,...fit.lines,jobMessage(job,match?[search.name]:[],match?why.reasons.join(' · '):why?'Search settings have changed.':'',true)].filter(Boolean).join('\n');
   return ui.showControls((notices[action]?notices[action]+'\n':'')+'Status: '+freshness(job)+(job.lastSeenAt?' · last seen '+new Date(job.lastSeenAt).toISOString().slice(0,10):'')+'\n'+text,buttons,{browse:page});
 }

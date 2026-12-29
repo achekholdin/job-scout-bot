@@ -1,3 +1,4 @@
+import {score,fits} from './score.js';
 import { matches, evaluate, quietNow, sleep, norm } from '../core.js';
 import { AssessmentService } from '../ai.js';
 import { SendSlots } from './send-slots.js';
@@ -39,6 +40,8 @@ export class Delivery {
   matching(user, job) {
     if (job.active === false || ['hidden','applied'].includes(job.action)) return [];
     if (job.company && user.blockedCompanies().has(norm(job.company))) return [];
+    const config=user.config();
+    if(!fits(score(job,config.career),config.rank?.alert)) return [];
     const source = this.store.get('sources', job.sourceId);
     if (!source?.enabled || (source.private && user.role !== 'owner')) return [];
     return user.all('searches').filter(search => matches(job, search));
@@ -90,7 +93,7 @@ export class Delivery {
         ['title','location','description'].every(key => job[key] === current[key]);
       const reasons = evaluate(current,hits[0]).reasons.join(' · ');
       const text = jobMessage(current,hits.map(search => search.name),
-        [reasons, sameInput && ai].filter(Boolean).join('\n'));
+        [score(current,config.career).label,reasons, sameInput && ai].filter(Boolean).join('\n'));
       if (!await this.send(user,lease,[current],text,jobActions(current,user.marks(current.id)))) return;
       sent = true;
     }

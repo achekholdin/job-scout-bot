@@ -43,3 +43,16 @@ test('career profiles are isolated, validated and erasable',t=>{
   assert.throws(()=>editCareer({},'minimum 25'));
   assert.deepEqual(editCareer(user.config().career,'skills -'),{});
 });
+
+import {score,fits} from '../src/services/score.js';
+test('ranking accounts for missing data, required skills and hard search constraints',t=>{
+  const {db,ingest}=setup(t);
+  const p={profession:'QA Engineer',skills:['SQL']};
+  const fit=score(job(),p);
+  assert.equal(fit.value,50);
+  assert.equal(fits(score(job(),{...p,required:['Java']}),0),false);
+  ingest([job(),{...job(2),description:'SQL'}]);
+  db.patch({career:p,rank:{sort:'score',min:75}});
+  assert.deepEqual(db.catalog(defaultSearch).jobs.map(j=>j.id),[job(2).id]);
+  assert.equal(db.catalog({...defaultSearch,exclude:['QA']}).jobs.length,0);
+});

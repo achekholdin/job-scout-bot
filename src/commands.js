@@ -6,6 +6,7 @@ import { defaultSearch, list, evaluate, matches } from './core.js';
 import { boards, boardFromUrl, validBoard, careerSite, sameSource } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
+import {ranking} from './services/score.js';
 import {career} from './services/profile.js';
 import {checkListing} from './services/freshness.js';
 import {companies,tracker,weekly} from './services/personal.js';
@@ -656,6 +657,7 @@ class Conversation {
       if(['start','menu','filters','searches','add','find','incomplete','saved','applied','sources','set','remove'].includes(cmd)) {
         this.session.clear();
       }
+      if(cmd==='rank') return ranking(this,args);
       if(cmd==='career') return career(this,args);
       if(cmd==='availability'&&cb){
         const job=this.store.getJob(args);

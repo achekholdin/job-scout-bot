@@ -28,5 +28,5 @@ export function career(ui,args){
   return ui.showControls(['My professional profile',...lines,'',
     '/career profession QA Engineer','/career skills Java, SQL','/career minimum 2800 EUR month net',
     'Send /career FIELD - to clear one field or /career clear confirm to clear all. Stored locally.'].join('\n'),
-    {inline_keyboard:[[{text:'Searches',callback_data:'filters'},{text:'Main menu',callback_data:'menu'}]]});
+    {inline_keyboard:[[{text:'Ranking',callback_data:'rank'}],[{text:'Searches',callback_data:'filters'},{text:'Main menu',callback_data:'menu'}]]});
 }

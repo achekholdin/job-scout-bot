@@ -58,7 +58,7 @@ class UserStore {
       if (!this.#scope.usage.take('catalog')) throw Error('Daily catalog limit reached. Access resumes at 00:00 UTC.');
       this.#catalogReads.push(now);
     }
-    return catalog(this.#scope.jobs, search, page, size, query, kind, period,this.blockedCompanies());
+    return catalog(this.#scope.jobs, search, page, size, query, kind, period,this.blockedCompanies(),this.config());
   }
   blockedCompanies() { return new Set(this.#scope.settings.blockedCompanies().map(norm)); }
   application(id) { return this.#scope.activity.application(id); }
