@@ -1,4 +1,4 @@
-import {pay,linkFor,countries} from './services/listing.js';
+import {pay,linkFor,countries,mode} from './services/listing.js';
 export class Telegram {
   constructor(token,fetcher=fetch,metrics) {this.token=token;this.fetcher=fetcher;this.metrics=metrics;}
   async call(method,data={}) {
@@ -84,13 +84,13 @@ export function jobActions(j,marks=[]) {
   ],[marks.includes('hidden')?key('Undo hide',`job unhide ${j.id}`):key('Not interested',`job hidden ${j.id}`)]);
   return {inline_keyboard:rows};
 }
-export function jobMessage(j,hits,ai='',details=false) {
-  const salary=pay(j.salary);
+export function jobMessage(j,hits,ai='',details=false,lang='en') {
+  const salary=pay(j.salary,lang);
   const lines=[`🔎 ${j.title}`];
   if(j.company?.trim()) lines.push(`Company: ${j.company}`);
   if(j.location?.trim()) lines.push(`Location: ${j.location}`);
-  if(j.mode?.trim()&&j.mode!=='unknown') lines.push('Format: '+({remote:'Remote',hybrid:'Hybrid',onsite:'On-site'}[j.mode]||j.mode));
-  if(countries(j)) lines.push(countries(j));
+  if(j.mode?.trim()&&j.mode!=='unknown') lines.push('Format: '+mode(j,lang));
+  if(countries(j,lang)) lines.push(countries(j,lang));
   if(salary) lines.push(`Salary: ${salary}`);
   if(j.source) lines.push(`Source: ${j.source}`);
   if(hits.length) lines.push(`Searches: ${hits.join(', ')}`);

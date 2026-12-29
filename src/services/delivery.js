@@ -1,5 +1,5 @@
 import {localMarkup,localText,tr} from './i18n.js';
-import {pay,countries} from './listing.js';
+import {pay,countries,fitLabel,mode} from './listing.js';
 import {score,fits} from './score.js';
 import { matches, evaluate, quietNow, sleep, norm } from '../core.js';
 import { AssessmentService } from '../ai.js';
@@ -96,7 +96,7 @@ export class Delivery {
         ['title','location','description'].every(key => job[key] === current[key]);
       const reasons = evaluate(current,hits[0]).reasons.join(' · ');
       const text = jobMessage(current,hits.map(search => search.name),
-        [score(current,config.career).label,reasons, sameInput && ai].filter(Boolean).join('\n'));
+        [fitLabel(score(current,config.career),config.language),reasons, sameInput && ai].filter(Boolean).join('\n'),false,config.language);
       if (!await this.send(user,lease,[current],text,jobActions(current,user.marks(current.id)))) return;
       sent = true;
     }
@@ -129,7 +129,7 @@ export class Delivery {
         const names = hits.map(s=>s.name).join(', ').slice(0,160);
         const link = [job.applyUrl,job.url].find(url => url && url.length <= 3500) || '/find';
         const fit=score(job,config.career);
-        const info=[pay(job.salary),countries(job),fit.label,job.company,job.location,job.mode].filter(Boolean).join(' · ');
+        const info=[pay(job.salary,config.language),countries(job,config.language),fitLabel(fit,config.language),job.company,job.location,mode(job,config.language)].filter(Boolean).join(' · ');
         const item = `\n\n${job.title.slice(0,100)}${label}\n${info.slice(0,110)}\n${names.slice(0,80)}\n${link}`;
         if (text.length + item.length > 3900 && jobs.length) break;
         text += item;

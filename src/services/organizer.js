@@ -1,10 +1,10 @@
-import {pay,countries} from './listing.js';
+import {pay,countries,fitLabel,mode} from './listing.js';
 import {score} from './score.js';
 const key=(text,callback_data)=>({text,callback_data});
 export function organize(ui,args){
   const {store}=ui;
   const [action,id,index]=args.split(' ');
-  const {folders=[{name:'Favorites',ids:[]}],comparison=[],career}=store.config();
+  const {folders=[{name:'Favorites',ids:[]}],comparison=[],career,language}=store.config();
   const job=id&&store.getJob(id);
   const rows=[];
   let text='Folders · /folder create NAME';
@@ -18,8 +18,8 @@ export function organize(ui,args){
     const ids=comparison.includes(id)?comparison.filter(x=>x!==id):[...comparison,id].slice(-3);
     store.patch({comparison:ids});
     text=ids.map(x=>store.getJob(x)).filter(Boolean).map(j=>[
-      j.title,j.company,score(j,career).label,j.location,j.mode,j.employmentType,
-      countries(j),pay(j.salary)||'Salary unknown'
+      j.title,j.company,fitLabel(score(j,career),language),j.location,mode(j,language),j.employmentType,
+      countries(j,language),pay(j.salary,language)||'Salary unknown'
     ].filter(Boolean).join('\n')).join('\n\n')||'Comparison cleared.';
     rows.push([key('Return to job','job show '+id)]);
     for(const x of ids) rows.push([key('Remove '+store.getJob(x)?.title,'folder compare '+x)]);

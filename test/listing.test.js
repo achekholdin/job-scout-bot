@@ -21,3 +21,13 @@ test('remote conflict, partial salary, long links and closed jobs',()=>{
   assert.match(jobMessage(j,[]),/Remote from: DE/);
   assert.ok(!jobActions({...j,active:false}).inline_keyboard.flat().some(b=>b.url||b.text==='Mark applied'));
 });
+
+import {countries,when,fitLabel} from '../src/services/listing.js';
+test('localized offer units, country and time zone',()=>{
+  const s={min:2500,max:4000,period:'month',currency:'EUR',kind:'net'};
+  assert.match(pay(s,'ru'),/2.500–4.000 EUR \/ месяц \(на руки\)/);
+  assert.match(pay(s,'bg'),/месец \(нето\)/);
+  assert.match(countries({remoteCountries:['DE']},'ru'),/Германия/);
+  assert.match(when('2026-01-01T23:00Z',{language:'ru',timezone:'Europe/Sofia'}),/2 янв/);
+  assert.match(fitLabel({label:'94% match · 100% data'},'bg'),/съвпадение/);
+});

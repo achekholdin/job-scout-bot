@@ -1,4 +1,4 @@
-import {countries,pay,linkFor} from './listing.js';
+import {countries,pay,linkFor,mode,fitLabel} from './listing.js';
 import {score} from './score.js';
 import {freshness} from './freshness.js';
 import {evaluate} from '../core.js';
@@ -7,8 +7,7 @@ import {jobActions,jobMessage} from '../telegram.js';
 const key=(text,callback_data)=>({text,callback_data});
 const home=()=>key('Main menu','menu');
 const periods={new:'Unviewed jobs',day:'Last 24 hours',week:'Last 7 days',find:'All matches',incomplete:'Missing details'};
-const summary=j=>[j.company,j.location,({remote:'Remote',hybrid:'Hybrid',onsite:'On-site'})[j.mode],
-  countries(j),pay(j.salary)].filter(Boolean).join(' · ');
+const summary=(j,lang)=>[j.company,j.location,mode(j,lang),countries(j,lang),pay(j.salary,lang)].filter(Boolean).join(' · ');
 const label=(j,i)=>`${i+1}. ${j.company?j.company.slice(0,20)+' · ':''}${j.title.slice(0,40)}`;
 function pageNumber(value) {
   const page=Number(value||1);
@@ -62,7 +61,7 @@ export function browse(ui,cmd,args) {
   }
   const lines=jobs.map((j,i)=>{
     const date=j.publishedAt&&Number.isFinite(Date.parse(j.publishedAt))?new Date(j.publishedAt).toISOString().slice(0,10):'';
-    const details=[summary(j),freshness(j),date,j.source?.startsWith('Adzuna ')?'Adzuna':'',j.evaluation?.reasons.join(' · ')].filter(Boolean);
+    const details=[summary(j,store.config().language),freshness(j),date,j.source?.startsWith('Adzuna ')?'Adzuna':'',j.evaluation?.reasons.join(' · ')].filter(Boolean);
     return [`${i+1}. ${j.title}${j.active===false?' (closed)':''}`,details.join(' · ').slice(0,320)].join('\n');
   });
   const nav=[];
@@ -127,6 +126,6 @@ export function jobCard(ui,args) {
   rows.push([key(page?'Back to results':'Find jobs',page?.back||'find'),home()]);
   const fit=score(job,store.config().career);
   if(job.active!==false&&!linkFor(job)) rows.push([key('Original link','job link '+id)]);
-  const text=[job.listedBy?.length>1?'Also listed by: '+job.listedBy.join(', '):'',job.latestChange&&'Last change · '+job.latestChange,fit.label,...fit.lines,jobMessage(job,match?[search.name]:[],match?why.reasons.join(' · '):why?'Search settings have changed.':'',true)].filter(Boolean).join('\n');
+  const text=[job.listedBy?.length>1?'Also listed by: '+job.listedBy.join(', '):'',job.latestChange&&'Last change · '+job.latestChange,fitLabel(fit,store.config().language),...fit.lines,jobMessage(job,match?[search.name]:[],match?why.reasons.join(' · '):why?'Search settings have changed.':'',true,store.config().language)].filter(Boolean).join('\n');
   return ui.showControls((notices[action]?notices[action]+'\n':'')+'Status: '+freshness(job)+(job.lastSeenAt?' · last seen '+new Date(job.lastSeenAt).toISOString().slice(0,10):'')+'\n'+text,buttons,{browse:page});
 }

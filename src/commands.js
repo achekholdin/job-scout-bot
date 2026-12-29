@@ -6,6 +6,7 @@ import { defaultSearch, list, evaluate, matches } from './core.js';
 import { boards, boardFromUrl, validBoard, careerSite, sameSource } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
+import {words} from './services/listing.js';
 import {localize,tr,localizedHelp} from './services/i18n.js';
 import {cv} from './services/cv.js';
 import {coach} from './services/coach.js';
@@ -207,7 +208,7 @@ export function setField(s,field,value) {
 export class Commands {
   constructor(store,tg,engine) { Object.assign(this,{store,tg,engine}); }
 
-  async commandText(msg,cb,session) {
+  async commandText(msg,cb,session,lang) {
     let text=msg.text;
     if(cb) {
       let action=cb.data;
@@ -216,7 +217,7 @@ export class Commands {
         action=dialogAction(session.state,action,msg.message_id);
       }
       const answer={callback_query_id:cb.id};
-      if(!action) answer.text='This button has expired. Open /menu for fresh controls.';
+      if(!action) answer.text=words(lang,'This button has expired. Open /menu for fresh controls.','Кнопка устарела. Откройте /menu.','Бутонът е изтекъл. Отворете /menu.');
       try {
         await this.tg.call('answerCallbackQuery',answer);
       } catch {
@@ -234,7 +235,7 @@ export class Commands {
     if(!store) return;
     const engine=store.role==='owner' ? this.engine : undefined;
     return store.withDialog(store.userId, async session => {
-      const text=await this.commandText(msg,cb,session);
+      const text=await this.commandText(msg,cb,session,store.config().language);
       if(!store.active || !text) return;
       const run=validation=>{
         const plan=new Replies();

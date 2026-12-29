@@ -100,3 +100,8 @@ Use /language en, /language ru or /language bg. Menus, guided setup, primary con
 ## 3.0.33 · listing-accuracy
 
 Set /career country BG to enforce a country of residence for remote roles. Offices and eligible countries are shown separately. Pay ranges retain both limits. Closed listings no longer prompt a new application.
+
+
+## 3.0.34 · localized-formats
+
+The same pay formatter is used in search, comparison, cards and alerts. Amounts use your interface language and retain the original currency, pay period and tax basis.
