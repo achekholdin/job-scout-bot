@@ -120,3 +120,8 @@ Browse controls update the same Telegram message. A rejected edit falls back to 
 ## 3.0.37 · result-views
 
 Lists now use numbered buttons, a count and a stable snapshot of ordered IDs. Open one job, browse one by one, or choose Quick review to mark and advance with Undo. Refresh results rebuilds the list.
+
+
+## 3.0.38 · dashboard
+
+The dashboard shows your queue, active applications, saved count and upcoming interview without running a catalog search. Best matches orders by profile score. My profile groups statistics, CVs, companies and folders. Settings groups language, notifications and search setup.

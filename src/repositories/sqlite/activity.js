@@ -109,6 +109,7 @@ export function createActivity(db) {
         AND t.due<=? AND t.state='pending' ORDER BY t.due LIMIT 1`).get(userId,Date.now()),
       moveTask:(row,from,to)=>db.prepare('UPDATE job_tasks SET state=? WHERE user_id=? AND job_id=? AND kind=? AND due=? AND state=?')
         .run(to,userId,row.id,row.kind,row.due,from).changes===1,
+      savedCount:()=>db.prepare("SELECT count(*) n "+marks+" AND m.state='saved'").get(userId).n,
       counts:()=>Object.fromEntries(db.prepare(`SELECT ${stage} AS label,count(*) AS n ${applied} GROUP BY label`)
         .all(userId).map(row=>[row.label,row.n])),
       list:(filter,page)=>db.prepare(`SELECT m.job_id AS id,json_extract(j.data,'$.title') AS title,

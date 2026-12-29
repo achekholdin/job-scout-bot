@@ -49,7 +49,7 @@ class UserStore {
     this.#collection(table).remove(id);
   }
 
-  catalog(search, page, size, query, kind, period,idsOnly=false) {
+  catalog(search, page, size, query, kind, period,idsOnly=false,override={}) {
     // Both text queries and wizard previews can scan the entire catalog.
     if (this.role === 'member') {
       const now = Date.now();
@@ -58,7 +58,8 @@ class UserStore {
       if (!this.#scope.usage.take('catalog')) throw Error('Daily catalog limit reached. Access resumes at 00:00 UTC.');
       this.#catalogReads.push(now);
     }
-    return catalog(this.#scope.jobs, search, page, size, query, kind, period,this.blockedCompanies(),this.config(),idsOnly);
+    const c=this.config();
+    return catalog(this.#scope.jobs,search,page,size,query,kind,period,this.blockedCompanies(),{...c,rank:{...c.rank,...override}},idsOnly);
   }
   blockedCompanies() { return new Set(this.#scope.settings.blockedCompanies().map(norm)); }
   application(id) { return this.#scope.activity.application(id); }
@@ -73,6 +74,7 @@ class UserStore {
   meeting(id,event){const r=this.#scope;return r.transaction(()=>r.activity.meeting(id,event));}
   meetings(){return this.#scope.activity.meetings();}
   freshApplication(id){const r=this.#scope;return r.transaction(()=>r.activity.fresh(id));}
+  savedCount(){return this.#scope.activity.savedCount();}
   applicationCounts() { return this.#scope.activity.counts(); }
   applicationList(stage,page) { return this.#scope.activity.list(stage,page); }
   events(since,until){return this.#scope.activity.events(since,until);}

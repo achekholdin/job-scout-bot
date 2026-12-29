@@ -6,6 +6,7 @@ import { defaultSearch, list, evaluate, matches } from './core.js';
 import { boards, boardFromUrl, validBoard, careerSite, sameSource } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
+import {dashboard} from './services/dashboard.js';
 import {words} from './services/listing.js';
 import {localize,tr,localizedHelp} from './services/i18n.js';
 import {cv} from './services/cv.js';
@@ -742,11 +743,8 @@ class Conversation {
       if(cmd==='start') return this.replies.send(
         'Welcome to Job Scout!\n\nFind jobs, save promising roles and track your applications. New accounts start with a QA search. Choose a profession to create your own.\n\n'+memberIntro,
         keyboard([button('Set up my search','setup')],[button('Browse jobs','find'),button('How it works','help')],[button('Language','language')],[button('Main menu','menu')]));
-      if(cmd==='menu') {
-        const active=this.store.all('searches').filter(s=>s.enabled).length;
-        const alerts=!this.store.deliveryEnabled?'off':this.store.config().paused?'paused':'on';
-        return this.replies.send(`💼 Job Scout · jobs and applications\nActive searches: ${active} · Notifications: ${alerts}\nApplications: ${Object.values(this.store.applicationCounts()).reduce((a,b)=>a+b,0)} · Saved: ${this.store.trackedJobs('saved',1,101).length>=101?'100+':this.store.trackedJobs('saved',1,101).length}`,owner?menu:memberMenu);
-      }
+      if(cmd==='menu'||cmd==='hub') return dashboard(this,args);
+      if(cmd==='best') return browse(this,cmd,args);
       if(cmd==='filters'||(cb&&cmd==='searches')) return this.showFilters();
       if(owner&&cb&&cmd==='filter'&&/^\d+ dropSource$/.test(args)) {
         this.session.clear();

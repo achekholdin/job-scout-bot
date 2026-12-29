@@ -1,6 +1,6 @@
 {
   "name": "telegram-job-scout",
-  "version": "3.0.37",
+  "version": "3.0.38",
   "private": true,
   "type": "module",
   "description": "Personal Telegram job monitor with configurable searches and optional local AI",

@@ -6,7 +6,7 @@ import {card} from './card.js';
 
 const key=(text,callback_data)=>({text,callback_data});
 const home=()=>key('Main menu','menu');
-const periods={new:'Unviewed jobs',day:'Last 24 hours',week:'Last 7 days',find:'All matches',incomplete:'Missing details'};
+const periods={best:'Best matches',new:'Unviewed jobs',day:'Last 24 hours',week:'Last 7 days',find:'All matches',incomplete:'Missing details'};
 const group=(text,cmd)=>key(text,'results '+cmd);
 function pageNumber(value) {
   const page=Number(value||1);
@@ -38,7 +38,7 @@ export function browse(ui,cmd,args,options={}) {
     view.query=parts.join(' ');
     view.searchId=search.id;
     view.name=search.name;
-    view.ids=store.catalog(search,1,Number.MAX_SAFE_INTEGER,view.query,route==='incomplete'?'incomplete':'match',route,true).jobs.map(j=>j.id);
+    view.ids=store.catalog(search,1,Number.MAX_SAFE_INTEGER,view.query,route==='incomplete'?'incomplete':'match',route,true,route==='best'?{sort:'score'}:{}).jobs.map(j=>j.id);
   }
   view.back='results list';
   ui.session.state={...ui.session.state,browse:view};

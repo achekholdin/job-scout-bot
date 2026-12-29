@@ -55,14 +55,11 @@ export class Telegram {
 }
 const key=(text,callback_data)=>({text,callback_data});
 const personalRows=[
-  [key('Find jobs','find'),key('New jobs','new')],
+  [key('Best matches','best')],
+  [key('New jobs','new'),key('Find jobs','find')],
   [key('Saved jobs','saved'),key('Applications','track')],
-  [key('Searches','filters'),key('Create search','setup')],
-  [key('Statistics','stats'),key('CVs','cv')],
-  [key('My week','weekly'),key('Excluded companies','companies')],
-  [key('Followed companies','follow'),key('Calendar','calendar')],
-  [key('My profile','career'),key('Folders','folder')],
-  [key('Notifications','notifications'),key('Help','help'),key('Language','language')],
+  [key('Calendar','calendar'),key('Searches','filters')],
+  [key('My profile','hub profile'),key('Settings','hub settings')],
 ];
 export const memberMenu={inline_keyboard:personalRows};
 export const menu={inline_keyboard:[...personalRows,[key('Manage bot','admin')]]};

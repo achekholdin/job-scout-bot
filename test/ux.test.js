@@ -187,6 +187,7 @@ test('excluding a company is personal, applies to new imports and can be reverse
   assert.equal(ui.store.catalog(filter).jobs.length,2);
   assert.equal(ui.user.stats().pending,1);
   await ui.send('/menu');
+  await ui.click('Settings');
   await ui.click('Excluded companies');
   await ui.click('Restore Example');
   assert.equal(ui.user.catalog(filter).jobs.length,2);
@@ -236,6 +237,7 @@ test('personal suggestions wait for approval and only change the selected search
     ui.user.hideReason(job.id,'role');
   }
   await ui.send('/menu');
+  await ui.click('My profile');
   await ui.click('My week');
   assert.match(ui.last.text,/Senior/);
   assert.deepEqual(ui.user.all('searches')[0].exclude,[]);
@@ -249,6 +251,7 @@ test('language changes are per user, preserve callbacks and localize guided setu
   await ui.send('/language ru');
   await ui.click('Главное меню');
   assert.match(ui.last.text,/Активные поиски/);
+  await ui.click('Настройки');
   await ui.click('Создать поиск');
   await ui.click('QA и тестирование');
   assert.match(ui.last.text,/Шаг 2/);
@@ -332,4 +335,15 @@ test('stable review order spans pages, quick actions undo and refresh',async t=>
   assert.match(ui.last.text,/page 2\/3/);
   await ui.click('Refresh results');
   assert.match(ui.last.text,/5 · page 1\/1/);
+});
+
+test('member dashboard is compact and independent of catalog quota',async t=>{
+  const ui=setup(t);
+  await ui.send('/menu');
+  assert.equal(ui.last.markup.inline_keyboard.flat().length,9);
+  assert.match(ui.last.text,/Active applications: 0/);
+  assert.equal(ui.user.usage().used,0);
+  await ui.click('My profile');
+  await ui.click('Statistics');
+  assert.match(ui.last.text,/Last 30 days/);
 });
