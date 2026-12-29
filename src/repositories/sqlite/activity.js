@@ -42,6 +42,7 @@ export function createActivity(db) {
       const old=application(id);
       if(!old) throw Error('Mark this job as applied first.');
       const next={...old,...changes};
+      if(changes.due && ['archived','rejected'].includes(next.stage)) throw Error('Reopen the application before scheduling a reminder.');
       if(next.stage!==old.stage) {
         next.history=[...old.history,{stage:next.stage,at:Date.now()}];
         if(['archived','rejected'].includes(next.stage)) next.due=null;

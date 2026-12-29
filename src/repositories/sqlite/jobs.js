@@ -86,10 +86,13 @@ export function createJobRepository(db, userId) {
       const terms = query.match(/[\p{L}\p{N}]+/gu)?.slice(0, 12) || [];
       const select = 'SELECT j.data FROM jobs j';
       const days = period==='day'?1:period==='week'?7:0;
-      const extra = period==='new' ? ' AND NOT EXISTS(SELECT 1 FROM job_views v WHERE v.user_id=? AND v.job_id=j.id)'
+      const snapshot=period?.unread;
+      const extra = period==='new'||snapshot ? ` AND NOT EXISTS(SELECT 1 FROM job_views v WHERE v.user_id=? AND v.job_id=j.id AND v.job_id NOT IN (SELECT value FROM json_each(?)))
+        AND NOT EXISTS(SELECT 1 FROM job_marks m WHERE m.user_id=? AND m.job_id=j.id AND m.state='applied')`
         : days ? ' AND j.first_seen>=?' : '';
       const params = [userId,userId];
-      if (extra) params.push(days ? Date.now()-days*86400000 : userId);
+      if(days) params.push(Date.now()-days*86400000);
+      else if(extra) params.push(userId,JSON.stringify(snapshot||[]),userId);
       const visible = `NOT EXISTS(SELECT 1 FROM job_marks
         WHERE user_id=? AND job_id=j.id AND state='hidden')`+extra;
       const match = terms.map(term => `"${term}"`).join(' AND ');

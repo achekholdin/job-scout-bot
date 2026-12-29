@@ -19,7 +19,7 @@ export function browse(ui,cmd,args) {
   const {store}=ui;
   const tracked=cmd==='saved'||cmd==='applied';
   const route=cmd==='preview'?'find':cmd;
-  let search,page,jobs,hasMore,heading,link;
+  let unread,search,page,jobs,hasMore,heading,link;
   const rows=[];
   if(tracked) {
     page=pageNumber(args);
@@ -43,7 +43,11 @@ export function browse(ui,cmd,args) {
     const target=(action,n)=>[action,search.id,n,query].join(' ').trim();
     link=n=>target(route,n);
     const partial=route==='incomplete';
-    ({jobs,hasMore}=store.catalog(search,page,5,query,partial?'incomplete':'match',route));
+    if(route==='new') {
+      unread=ui.session.state?.browse?.unread||[];
+      rows.push([key('Refresh results','refreshnew '+id+' 1 '+query)]);
+    }
+    ({jobs,hasMore}=store.catalog(search,page,5,query,partial?'incomplete':'match',unread?{unread}:route));
     heading=search.name+' · '+periods[route]+(query?' · '+query.slice(0,120):'');
     if(store.role==='owner') {
       const last=Math.max(0,...store.all('sources').filter(s=>s.enabled).map(s=>s.lastSuccess||0));
@@ -71,7 +75,7 @@ export function browse(ui,cmd,args) {
   }
   rows.push([key(tracked?'Find jobs':'Searches',tracked?'find':'filters'),home()]);
   return ui.showControls(heading+' · page '+page+'\n\n'+lines.join('\n\n'),{inline_keyboard:rows},
-    {browse:{ids:jobs.map(j=>j.id),back:link(page),searchId:search?.id}});
+    {browse:{unread,ids:jobs.map(j=>j.id),back:link(page),searchId:search?.id}});
 }
 
 export function jobCard(ui,args) {
@@ -83,7 +87,10 @@ export function jobCard(ui,args) {
   const page=context?.ids.includes(id)?context:null;
   const search=store.get('searches',searchId||page?.searchId||0);
   const notices={saved:'Job saved.',unsave:'Removed from saved jobs.',applied:'Application recorded.',unapply:'Application mark removed.',hidden:'Job hidden from search.',unhide:'Job restored.'};
-  if(action==='show') store.viewJob(id);
+  if(action==='show') {
+    store.viewJob(id);
+    if(page?.unread&&!page.unread.includes(id)) page.unread.push(id);
+  }
   else if(!Object.hasOwn(notices,action)||!store.setJobAction(id,action)) throw Error('Job not found');
   const why=search&&evaluate(job,{...search,enabled:true});
   const match=why&&why.kind!=='excluded';

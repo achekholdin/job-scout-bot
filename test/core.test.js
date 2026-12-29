@@ -25,7 +25,7 @@ test('OR keywords, title scope excludes automation titles but not description',(
  assert.ok(!matches(job(1,{description:'Automation is a plus'}),{...defaultSearch,scope:'all',exclude:['Automation']}));
 });
 test('location unknown policy and word matching',()=>{
- const s={...defaultSearch,locations:['Sofia'],unknown:'reject'};assert.ok(!matches(job(),s));assert.ok(matches(job(1,{location:'Sofia, Bulgaria'}),s));assert.ok(matches(job(),{...s,unknown:'allow'}));
+ const s={...defaultSearch,locations:['Sofia'],unknown:'reject'};assert.ok(!matches(job(),s));assert.ok(matches(job(1,{location:'Sofia, Bulgaria'}),s));assert.ok(!matches(job(),{...s,unknown:'allow'}));assert.ok(matches(job(),{...s,missing:{location:'allow'}}));
 });
 test('salary must have matching currency, period and gross/net',()=>{
  const s={...defaultSearch,salaryMin:2800,unknown:'reject'};

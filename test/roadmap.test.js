@@ -1,0 +1,21 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Store} from '../src/db.js';
+import {normalizeJob,defaultSearch,evaluate} from '../src/core.js';
+const job=(i=1)=>normalizeJob({title:'QA Engineer',company:'Example',url:'https://example.com/'+i});
+function setup(t){
+  const db=new Store(':memory:',{owner:'42'});
+  t.after(()=>db.close());
+  const ingest=(items,complete=false)=>db.ingest(items,db.get('sources',1),[defaultSearch],complete);
+  return {db,ingest};
+}
+test('missing policies, EEA cities and unread navigation',t=>{
+  for(const location of ['Sofia','Berlin','Paris']) assert.equal(evaluate({...job(),location},{...defaultSearch,regions:['eea']}).kind,'match');
+  assert.equal(evaluate(job(),{...defaultSearch,salaryMin:2800}).kind,'incomplete');
+  const {db,ingest}=setup(t);
+  ingest([job(),job(2)]);
+  db.viewJob(job().id);
+  db.setJobAction(job(2).id,'applied');
+  assert.equal(db.catalog(defaultSearch,1,5,'','match','new').jobs.length,0);
+  assert.equal(db.catalog(defaultSearch,1,5,'','match',{unread:[job().id]}).jobs.length,1);
+});

@@ -86,7 +86,7 @@ const choiceFields = {
   mobility: {label:'Relocation and visas', values:{any:'No restrictions',relocation:'Relocation support',visa:'Visa sponsorship'}},
   mode: {label:'Work setup', values:{any:'Any', remote:'Remote', hybrid:'Hybrid', onsite:'On-site'}},
   scope: {label:'Search in', values:{title:'Title', all:'Title and description'}},
-  unknown: {label:'Missing details', values:{allow:'Include', reject:'Skip'}},
+  unknown: {label:'Missing details', values:{allow:'Review', reject:'Skip'}},
   enabled: {label:'Search status', values:{on:'Enabled', off:'Disabled'}}
 };
 const button = (text, callback_data) => ({text,callback_data});
@@ -153,6 +153,12 @@ function filterValue(search, field) {
 
 export function setField(s,field,value) {
   if(['keywords','skills','exclude','locations','levels'].includes(field)) {const v=list(value==='-'?'':value);if(field==='keywords'&&!v.length&&s.role!=='qa')throw Error('Enter at least one keyword');s[field]=v;}
+  else if(field==='missing') {
+    const [key,policy,...extra]=value.split(/\s+/);
+    if(extra.length||!['location','region','salary','mode','level','remote','mobility'].includes(key)||!['review','allow','reject','default'].includes(policy))
+      throw Error('Example: /set 1 missing salary review');
+    s.missing={...s.missing,[key]:policy==='default'?undefined:policy};
+  }
   else if(field==='regions') {
     const values=list(value==='-'?'':value);
     if(values.some(region=>!Object.hasOwn(regions,region))) throw Error('Regions: eu (Europe), eea (EU/EEA), bulgaria, worldwide or -');
@@ -641,6 +647,8 @@ class Conversation {
       if(['start','menu','filters','searches','add','find','incomplete','saved','applied','sources','set','remove'].includes(cmd)) {
         this.session.clear();
       }
+      if(cmd==='refreshnew'){this.session.clear();return browse(this,'new',args);}
+      if(cmd==='new'&&!cb) this.session.clear();
       if(cmd==='track') return tracker(this,cb?args:'');
       if(cmd==='companies') return companies(this,cb?args:'');
       if(cmd==='weekly') return weekly(this,cb?args:'');

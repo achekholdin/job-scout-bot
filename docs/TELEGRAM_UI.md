@@ -35,3 +35,8 @@ Reminders require notifications to be enabled and respect pauses, quiet hours an
 After you hide three jobs for **Different role** with a common supported title term, the report may suggest excluding that term. Choose a search to apply the exclusion, ignore it, or stop suggestions for that term. No search changes automatically.
 
 The owner can open **Manage bot** to manage sources, review performance and see the member list. Personal activity reports are separate from the owner’s system-wide /metrics.
+
+
+## 3.0.21 · search-quality
+
+Unknown requirements now go to Missing details by default. Override with /set 1 missing salary allow (fields salary, level, mode, location, region, mobility, remote and policies review, reject, allow, default). New jobs keeps opened cards in the current browsing session until Refresh results or /new. Applied jobs leave New jobs.

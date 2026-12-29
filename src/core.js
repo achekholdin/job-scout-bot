@@ -52,6 +52,7 @@ const names=new Map(europeanCodes.map(code=>[code,countryNames.map(display=>disp
 const bulgariaCities=['Sofia','София','Sofiya','Plovdiv','Пловдив','Varna','Варна','Burgas','Бургас','Ruse','Русе','Stara Zagora','Стара Загора','Veliko Tarnovo','Велико Търново','Pleven','Плевен','Blagoevgrad','Благоевград'];
 const europeCities=['London','Paris','Berlin','Munich','Madrid','Barcelona','Rome','Milan','Amsterdam','Brussels','Vienna','Athens','Bucharest','Budapest','Warsaw','Krakow','Prague','Lisbon','Porto','Copenhagen','Oslo','Stockholm','Helsinki','Dublin','Zurich','Geneva','Belgrade','Zagreb','Ljubljana','Tallinn','Riga','Vilnius','Bratislava','Luxembourg','Kyiv','Sarajevo','Skopje','Tirana','Podgorica','Reykjavik','Pristina','Moscow'];
 
+const eeaCities=europeCities.filter(city=>!['London','Zurich','Geneva','Belgrade','Kyiv','Sarajevo','Skopje','Tirana','Podgorica','Pristina','Moscow'].includes(city));
 function matchesRegion(job, regions) {
   const countries=(job.countries||[]).map(norm).filter(Boolean);
   const location=job.location||'';
@@ -63,7 +64,7 @@ function matchesRegion(job, regions) {
   };
   const inBulgaria=hasCountry('BG')||(!countries.length&&any(location,bulgariaCities));
   if(regions.includes('bulgaria')&&inBulgaria) return true;
-  if(regions.includes('eea')&&(eeaCodes.some(hasCountry)||(!countries.length&&any(location,['EU','EEA','ЕС','ЕЭЗ'])))) return true;
+  if(regions.includes('eea')&&(eeaCodes.some(hasCountry)||(!countries.length&&(inBulgaria||any(location,eeaCities)))||(!countries.length&&any(location,['EU','EEA','ЕС','ЕЭЗ'])))) return true;
   return regions.includes('eu')&&(inBulgaria||europeanCodes.some(hasCountry)||
     (!countries.length&&any(location,['Europe','EU','Европа','UK',...europeCities])));
 }
@@ -113,26 +114,31 @@ export function evaluate(job, s) {
     reasons.push(`${role} in title`);
   }
   if (keyword) reasons.push(`${keyword} in ${titleHit?'title':'description'}`);
-  const unknownOk = s.unknown === 'allow';
+  const unknown = (field,label) => {
+    const policy=s.missing?.[field] || (s.unknown==='reject'?'reject':'review');
+    if(policy==='reject') return false;
+    (policy==='allow'?reasons:missing).push(label);
+    return true;
+  };
   if (s.remoteFrom) {
     const eligible=remoteEligibility(job,s.remoteFrom);
-    if (eligible===false || (eligible===null&&!unknownOk)) return rejected;
+    if (eligible===false || (eligible===null&&!unknown('remote','eligibility unknown'))) return rejected;
     reasons.push(eligible?`remote from ${s.remoteFrom}`:`eligibility from ${s.remoteFrom} unknown`);
   }
   if (s.mobility && s.mobility !== 'any') {
     const support=mobilitySupport(job.description)[s.mobility];
-    if (support===false || (support===null&&!unknownOk)) return rejected;
+    if (support===false || (support===null&&!unknown('mobility','mobility unknown'))) return rejected;
   }
   if (s.regions?.length && !s.regions.includes('worldwide') && !matchesRegion(job,s.regions)) {
     const location=norm(job.location);
     if(job.countries?.length||(location&&!['remote','fully remote','worldwide','remote - global','global'].includes(location))) return rejected;
-    missing.push('location missing');
+    if(!unknown('region','location missing')) return rejected;
   }
-  if (s.locations.length && !(job.location ? any(job.location, s.locations) : unknownOk)) return rejected;
-  if (s.levels.length && !(job.level ? any(job.level, s.levels) : unknownOk)) return rejected;
+  if (s.locations.length && !(job.location ? any(job.location, s.locations) : unknown('location','location missing'))) return rejected;
+  if (s.levels.length && !(job.level ? any(job.level, s.levels) : unknown('level','level missing'))) return rejected;
   const modes=s.modes?.length?s.modes:s.mode&&s.mode!=='any'?[s.mode]:[];
   if(modes.length) {
-    if(!job.mode||job.mode==='unknown') missing.push('work setup missing');
+    if(!job.mode||job.mode==='unknown') { if(!unknown('mode','work setup missing')) return rejected; }
     else if(!modes.includes(job.mode)) return rejected;
     else reasons.push(job.mode);
   }
@@ -142,9 +148,8 @@ export function evaluate(job, s) {
     const ratio=v?.period===s.salaryPeriod ? 1 :
       s.salaryEquivalent ? annual[v?.period]/annual[s.salaryPeriod] : NaN;
     const comparable = v && v.currency === s.salaryCurrency && v.kind === s.salaryKind && Number.isFinite(v.max) && Number.isFinite(ratio);
-    if (comparable ? v.max*ratio < s.salaryMin : !unknownOk) return rejected;
+    if (comparable ? v.max*ratio < s.salaryMin : !unknown('salary','salary unavailable or incomparable')) return rejected;
   }
-  if(missing.length&&!unknownOk) return rejected;
   const skills=(s.skills||[]).filter(term=>contains(fullText(),term));
   return {kind:missing.length?'incomplete':'match',reasons:[...new Set([...reasons,...missing,...skills])],skills};
 }
