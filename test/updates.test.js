@@ -387,3 +387,13 @@ test('application notes bind to the confirmed Telegram prompt across a journal r
   assert.match(a.sent.at(-1).text,/Follow up next week/);
   assert.equal(a.row(6).payload,null);
 });
+
+test('availability preflight keeps journal open until final reply',async t=>{
+  const bot=setup(t);
+  const j=normalizeJob({title:'QA Engineer',url:'https://example.invalid/listing'});
+  bot.store.ingest([j],bot.store.get('sources',1),[]);
+  bot.receive(click(1,'availability '+j.id));
+  await bot.drain();
+  assert.match(bot.sent[0].text,/verify/);
+  assert.equal(bot.row(1).state,'done');
+});

@@ -71,7 +71,7 @@ export function createUpdateRepository(db, {settings,transaction}) {
       return transaction(()=>{
         if (row.state!=='queued' || current.get(row.bot_id,row.update_id)?.state!=='queued') return;
         const plan = work();
-        if (plan?.board) return plan; // read-only preflight, still queued
+        if (plan?.board||plan?.defer) return plan; // read-only preflight, still queued
         if (!savePlan(row,plan)) throw Error('Update changed during command');
         return plan;
       });

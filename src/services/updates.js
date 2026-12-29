@@ -50,7 +50,7 @@ export class UpdateProcessor {
         const update={...JSON.parse(row.payload),update_id:row.update_id};
         await this.commands.handle(update,work=>{
           const plan = this.repo.apply(row,work);
-          applied = !plan?.board;
+          applied = !plan?.board && !plan?.defer;
           return plan;
         },this.botId);
         // Ignored input, including stale callbacks, produced no reply.
