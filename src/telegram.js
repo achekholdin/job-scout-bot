@@ -42,6 +42,7 @@ const personalRows=[
   [key('Find jobs','find'),key('New jobs','new')],
   [key('Saved jobs','saved'),key('Applications','track')],
   [key('Searches','filters'),key('Create search','setup')],
+  [key('Statistics','stats')],
   [key('My week','weekly'),key('Excluded companies','companies')],
   [key('Followed companies','follow'),key('Calendar','calendar')],
   [key('My profile','career'),key('Folders','folder')],

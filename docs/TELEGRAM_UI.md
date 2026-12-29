@@ -75,3 +75,8 @@ Follow company creates a regular exact-company search in your catalog. Adjust or
 ## 3.0.28 · application-crm
 
 Applications now include screening, technical and final interviews, assignments and outcomes. Start over requires confirmation and clears previous application details. Schedule interview provides a command with an explicit UTC offset and duration. One upcoming meeting per application. /calendar export downloads ICS. Reminders are scheduled 24 hours and one hour before the meeting when still in the future. /calendar auto on sets follow-ups seven days after marking applied and three days after entering an interview stage. Notification settings apply.
+
+
+## 3.0.29 · career-analytics
+
+/stats 7, 30, 90 or 365 compares two rolling periods. Counts include repeat actions, even when undone. Responses are inferred from recorded stage changes, not email. Only events from this release onwards are logged. /stats 30 csv and /stats 30 json export personal activity to your Telegram chat, without notes and contacts.

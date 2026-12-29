@@ -22,6 +22,19 @@ export function createActivity(db) {
           WHERE user_id=OLD.user_id AND job_id=OLD.job_id;
       END;
   `);
+  db.exec(`CREATE TABLE IF NOT EXISTS career_events(
+    user_id TEXT REFERENCES users(user_id) ON DELETE CASCADE,
+    job_id TEXT REFERENCES jobs(id) ON DELETE CASCADE, action TEXT, at INTEGER);
+    CREATE INDEX IF NOT EXISTS career_period ON career_events(user_id,at);
+    CREATE TRIGGER IF NOT EXISTS log_mark AFTER INSERT ON job_marks WHEN EXISTS(SELECT 1 FROM jobs WHERE id=NEW.job_id AND (owner_id IS NULL OR owner_id=NEW.user_id)) BEGIN
+      INSERT INTO career_events VALUES(NEW.user_id,NEW.job_id,NEW.state,NEW.updated);
+    END;
+    CREATE TRIGGER IF NOT EXISTS log_undo AFTER DELETE ON job_marks WHEN EXISTS(SELECT 1 FROM jobs WHERE id=OLD.job_id AND (owner_id IS NULL OR owner_id=OLD.user_id)) BEGIN
+      INSERT INTO career_events VALUES(OLD.user_id,OLD.job_id,'undo_'||OLD.state,CAST(unixepoch('subsec')*1000 AS INTEGER));
+    END;
+    CREATE TRIGGER IF NOT EXISTS log_view AFTER INSERT ON job_views BEGIN
+      INSERT INTO career_events VALUES(NEW.user_id,NEW.job_id,'view',NEW.viewed);
+    END;`);
   const terminal=['archived','rejected','withdrawn','accepted','declined','silent'];
   db.exec(`CREATE TRIGGER IF NOT EXISTS remove_meetings AFTER DELETE ON job_marks WHEN OLD.state='applied' BEGIN
       DELETE FROM job_tasks WHERE user_id=OLD.user_id AND job_id=OLD.job_id AND kind LIKE 'meeting%';
@@ -53,6 +66,7 @@ export function createActivity(db) {
       const next={...old,...changes};
       if(changes.due && terminal.includes(next.stage)) throw Error('Reopen the application before scheduling a reminder.');
       if(next.stage!==old.stage) {
+        db.prepare('INSERT INTO career_events VALUES(?,?,?,?)').run(userId,id,next.stage,Date.now());
         next.history=[...old.history,{stage:next.stage,at:Date.now()}];
         if(terminal.includes(next.stage)){next.due=null;meeting(id,null);}
       }
@@ -76,8 +90,13 @@ export function createActivity(db) {
       meetings:()=>db.prepare(`SELECT i.job_id id,i.label,json_extract(j.data,'$.title') title
         FROM job_tasks i JOIN jobs j ON i.job_id=j.id WHERE i.user_id=? AND (j.owner_id IS NULL OR j.owner_id=i.user_id)
         AND i.kind='meeting' AND i.due>=? ORDER BY i.due`).all(userId,Date.now()).map(({label,...row})=>({...row,...JSON.parse(label)})),
+      events:(since,until)=>db.prepare(`SELECT e.job_id id,e.action,e.at,json_extract(j.data,'$.source') source,
+        json_extract(j.data,'$.company') company,json_extract(j.data,'$.title') title
+        FROM career_events e JOIN jobs j ON e.job_id=j.id WHERE e.user_id=? AND (j.owner_id IS NULL OR j.owner_id=e.user_id)
+        AND e.at>=? AND e.at<? ORDER BY e.at,e.rowid`).all(userId,since,until),
       fresh(id){
         meeting(id,null);
+        db.prepare("INSERT INTO career_events VALUES(?,?,'applied',?)").run(userId,id,Date.now());
         db.prepare('DELETE FROM application_details WHERE user_id=? AND job_id=?').run(userId,id);
         db.prepare("UPDATE job_marks SET updated=? WHERE user_id=? AND job_id=? AND state='applied'").run(Date.now(),userId,id);
       },

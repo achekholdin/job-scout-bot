@@ -120,3 +120,19 @@ test('meetings, automatic reminders and clean application restart',t=>{
   assert.equal(db.application(id).note,null);
   assert.equal(db.application(id).stage,'sent');
 });
+
+import {funnel,analytics} from '../src/services/analytics.js';
+test('activity journal retains saves, isolates users and escapes spreadsheet cells',t=>{
+  const {db,ingest}=setup(t);
+  ingest([{...job(),company:'=123'}]);
+  const id=job().id;
+  for(const state of ['saved','unsave','applied']) db.setJobAction(id,state);
+  db.updateApplication(id,{stage:'technical'});
+  db.updateApplication(id,{stage:'final'});
+  const data=db.events(0,Date.now()+10);
+  assert.match(funnel(data),/Saves: 1/);
+  assert.match(funnel(data),/Interviews: 1 /);
+  db.allow('77');
+  assert.equal(db.forUser('77').events(0,Date.now()+10).length,0);
+  analytics({store:db,replies:{document(name,text){assert.match(text,/'=123/);}}},'7 csv');
+});

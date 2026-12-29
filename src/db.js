@@ -75,6 +75,7 @@ class UserStore {
   freshApplication(id){const r=this.#scope;return r.transaction(()=>r.activity.fresh(id));}
   applicationCounts() { return this.#scope.activity.counts(); }
   applicationList(stage,page) { return this.#scope.activity.list(stage,page); }
+  events(since,until){return this.#scope.activity.events(since,until);}
   weeklyStats() { return this.#scope.activity.week(); }
   schedule(id,kind,due,label){
     if(!this.getJob(id)) throw Error('Job unavailable');
