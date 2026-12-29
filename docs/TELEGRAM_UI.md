@@ -135,3 +135,8 @@ Filters lets you temporarily select work setup, minimum pay in the search units,
 ## 3.0.40 · digest-actions
 
 Instant alerts link to the website in the message and open the internal job card by button. Digest numbers open the corresponding jobs. Items within each pending batch use profile order and the next scheduled meeting is shown.
+
+
+## 3.0.41 · collections
+
+Saved jobs links to folders and comparison. Removing a saved mark offers a choice to retain folder membership. Use /folder rename 1 NAME to rename the first folder, or open a folder to delete with confirmation. Company details show profile-filtered matches and your own saved and applied counts.

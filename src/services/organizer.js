@@ -1,4 +1,4 @@
-import {pay,countries,fitLabel,mode} from './listing.js';
+import {pay,countries,fitLabel,mode,words,state} from './listing.js';
 import {score} from './score.js';
 const key=(text,callback_data)=>({text,callback_data});
 export function organize(ui,args){
@@ -6,7 +6,21 @@ export function organize(ui,args){
   const [action,id,index]=args.split(' ');
   const {folders=[{name:'Favorites',ids:[]}],comparison=[],career,language}=store.config();
   const job=id&&store.getJob(id);
+  const say=(...args)=>words(language,...args);
   const rows=[];
+  if(action==='rename'||action==='delete'){
+    const f=folders[Number(id)-1];
+    if(!f) throw Error('Open /folder to select a folder.');
+    if(action==='rename'){
+      const name=args.split(' ').slice(2).join(' ').trim();
+      if(!name||name.length>32||folders.some(v=>v.name===name)) throw Error('Choose a unique name, 1–32 characters.');
+      f.name=name;
+    }else if(index==='confirm'&&ui.session.state?.deleteFolder===f.name) folders.splice(+id-1,1);
+    else return ui.showControls(f.name+' · '+say('Delete folder? Saved jobs stay.','Удалить папку? Сохранённые вакансии останутся.','Изтриване на папка? Обявите остават.'),
+      {inline_keyboard:[[key('Confirm deletion','folder delete '+id+' confirm'),key('Cancel','folder')]]},{deleteFolder:f.name});
+    store.patch({folders});
+    return organize(ui,'');
+  }
   let text='Folders · /folder create NAME';
   if(action==='create'){
     const name=args.slice(7).trim();
@@ -14,15 +28,23 @@ export function organize(ui,args){
     folders.push({name,ids:[]});
     store.patch({folders});
   }
-  if(action==='compare'&&job){
-    const ids=comparison.includes(id)?comparison.filter(x=>x!==id):[...comparison,id].slice(-3);
+  if(['compare','comparison','clearComparison'].includes(action)){
+    const ids=action==='clearComparison'?[]:action!=='compare'||!job?comparison:
+      comparison.includes(id)?comparison.filter(x=>x!==id):[...comparison,id].slice(-3);
     store.patch({comparison:ids});
-    text=ids.map(x=>store.getJob(x)).filter(Boolean).map(j=>[
-      j.title,j.company,fitLabel(score(j,career),language),j.location,mode(j,language),j.employmentType,
-      countries(j,language),pay(j.salary,language)||'Salary unknown'
-    ].filter(Boolean).join('\n')).join('\n\n')||'Comparison cleared.';
-    rows.push([key('Return to job','job show '+id)]);
-    for(const x of ids) rows.push([key('Remove '+store.getJob(x)?.title,'folder compare '+x)]);
+    const jobs=ids.map(x=>store.getJob(x)).filter(Boolean);
+    const blocks=[
+      [say('Position','Должность','Позиция'),j=>[j.title,j.company].filter(Boolean).join(' · ')],
+      [say('Fit','Совпадение','Съвпадение'),j=>fitLabel(score(j,career),language)],
+      [say('Salary','Зарплата','Заплата'),j=>pay(j.salary,language)],
+      [say('Location','География','Местоположение'),j=>[j.location,countries(j,language)].filter(Boolean).join(' · ')],
+      [say('Work setup','Формат','Формат'),j=>[mode(j,language),j.employmentType].filter(Boolean).join(' · ')],
+      [say('Status','Статус','Статус'),j=>state(j,language)]
+    ];
+    text=jobs.length?blocks.map(([name,value])=>[name,...jobs.map((j,i)=>(i+1)+'. '+(value(j)||'—').slice(0,175))].join('\n')).join('\n\n'):say('Comparison empty','Сравнение пусто','Няма обяви за сравнение');
+    if(job) rows.push([key('Return to job','job show '+id)]);
+    jobs.forEach((j,i)=>rows.push([key('№ '+(i+1)+' · '+j.title.slice(0,25),'job show '+j.id),key(say('Remove','Убрать','Премахни'),'folder compare '+j.id)]));
+    if(jobs.length) rows.push([key('Clear','folder clearComparison')]);
   } else if(action==='delay'&&job){
     if(['2','24','72','0'].includes(index)){
       store.schedule(id,'later',+index?Date.now()+index*3600000:null,'Revisit job');
@@ -31,12 +53,12 @@ export function organize(ui,args){
     rows.push([2,24,72,0].map(n=>key(n?n+'h':'Clear','folder delay '+id+' '+n)),[key('Return to job','job show '+id)]);
   } else if(action==='list'&&folders[+id]){
     const f=folders[+id];
-    text=f.name;
+    text=f.name+' · /folder rename '+(+id+1)+' NAME';
     for(const x of f.ids){
       const j=store.getJob(x);
       if(j) rows.push([key(j.title.slice(0,50),'job show '+x)]);
     }
-    rows.push([key('Folders','folder')]);
+    rows.push([key(say('Delete folder','Удалить папку','Изтрий папката'),'folder delete '+(+id+1)),key('Folders','folder')]);
   } else {
     if(action==='toggle'&&job&&folders[+index]){
       const f=folders[+index];
@@ -50,6 +72,7 @@ export function organize(ui,args){
     }
     folders.forEach((f,i)=>rows.push([key((job&&f.ids.includes(id)?'✓ ':'')+f.name+' · '+f.ids.length,job?'folder toggle '+id+' '+i:'folder list '+i)]));
     if(job) rows.push([key('Return to job','job show '+id)]);
+    else rows.push([key('Compare','folder comparison'),key('Saved jobs','saved')]);
   }
   rows.push([key('Main menu','menu')]);
   return ui.showControls(text,{inline_keyboard:rows});

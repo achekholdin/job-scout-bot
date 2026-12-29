@@ -154,11 +154,18 @@ export function follow(ui,args){
   const {store}=ui;
   const [action,id]=args.split(' ');
   const searches=store.all('searches');
-  if(['add','similar'].includes(action)){
+  if(['add','similar','info'].includes(action)){
     const job=store.getJob(id);
     const company=job?.company?.trim();
     if(!company) throw Error('Company unavailable.');
     const filter={...defaultSearch,company,keywords:[],name:company.slice(0,70)};
+    if(action==='info'){
+      const jobs=store.catalog(filter,1,Number.MAX_SAFE_INTEGER,'','match','find',true).jobs;
+      const marked=state=>store.trackedJobs(state,1,-1).filter(j=>norm(j.company)===norm(company)).length;
+      const rows=jobs.slice(0,8).map(j=>[button(store.getJob(j.id).title.slice(0,50),'job show '+j.id)]);
+      return ui.showControls([company,'All matches: '+jobs.length,'Saved: '+marked('saved'),'Applications: '+marked('applied')].join('\n'),
+        keyboard(...rows,[button('Follow company','follow add '+id),button('Back','job show '+id)]));
+    }
     if(action==='similar'){
       const jobs=store.catalog({...filter,keywords:[job.title]},1,10,'','match').jobs.filter(j=>j.id!==id);
       return ui.showControls('Other listings with a similar title at '+company+' · '+jobs.length,

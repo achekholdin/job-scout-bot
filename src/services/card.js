@@ -31,6 +31,7 @@ export function card(ui,job,page,action,notice,searchId){
       [key('CV tools','cv job '+id),key('Analyze fit','coach analyze '+id)],
       [key('Prepare interview','coach practice '+id),why],
       [key('Check availability','availability '+id)]];
+    if(job.company) rows.push([key('Company','follow info '+id)]);
     if(job.company) rows.push([key('Follow company','follow add '+id),key('Similar jobs','follow similar '+id)]);
     if(applied) rows.push([history,button('✓ Undo applied','unapply')]);
     if(page&&index<page.ids.length-1&&open) rows.push(['saved','hidden','applied'].map((a,i)=>key(['Save & next','Hide & next','Applied & next'][i],'job next '+id+' '+a)));

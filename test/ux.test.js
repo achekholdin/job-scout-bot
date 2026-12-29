@@ -364,3 +364,19 @@ test('quick filters use a draft and explicit apply without modifying the search'
   await ui.click('Save search fields as copy');
   assert.equal(ui.user.all('searches')[1].enabled,false);
 });
+
+test('organizer offers explicit folder retention and comparison by criteria',async t=>{
+  const ui=setup(t);
+  const j=normalizeJob({title:'QA Engineer',company:'Test',url:'https://example.org/c'});
+  ui.ingest([j]);
+  await ui.send('/find');
+  for(const a of ['1','More','Folders','Favorites · 0','Return to job','✓ Unsave','Remove everywhere']) await ui.click(a);
+  assert.deepEqual(ui.user.config().folders[0].ids,[]);
+  await ui.click('More');await ui.click('Compare');
+  assert.match(ui.last.text,/Salary\n1\. —/);
+  await ui.send('/folder rename 1 Test');
+  await ui.click('Test · 0');
+  await ui.click('Delete folder');
+  await ui.click('Confirm deletion');
+  assert.deepEqual(ui.user.config().folders,[]);
+});

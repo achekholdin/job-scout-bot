@@ -107,7 +107,8 @@ export function results(ui,args){
   if(view.page<pages) nav.push(group('Next page','page '+(view.page+1)));
   rows.push(nav);
   if(items.length) rows.push([group(say('One by one','По одной','Една по една'),'cards'),group(say('Quick review','Быстрый разбор','Бърз преглед'),'quick')]);
-  rows.push([group(say('Filters','Фильтры','Филтри'),search?'quickfilter':'menu'),home()]);
+  if(route==='saved') rows.push([key('Folders','folder'),key('Compare','folder comparison'),home()]);
+  else rows.push([group(say('Filters','Фильтры','Филтри'),search?'quickfilter':'menu'),home()]);
   if(!items.length) items.push(view.page>1?'No matches on this page. Try the previous page.':route==='new'?'No unviewed matches. Open All matches or set up notifications.':route==='saved'?'No saved jobs yet. Open a job and tap Save.':route==='applied'?'No applications yet. Open a job and tap Mark applied after applying.':'No matches on this page. Try Missing details, broaden your search or enable alerts for new jobs.');
   const heading=[view.filters&&Object.values(view.filters).some(Boolean)?'⚙':null,searchId?name:tr(lang,name),tr(lang,periods[route]),query?.slice(0,120),ids.length+' · '+say('page','стр.','стр.')+' '+view.page+'/'+pages].filter(Boolean).join(' · ');
   return show(heading+'\n\n'+items.join('\n\n'),rows);
@@ -115,12 +116,23 @@ export function results(ui,args){
 
 export function jobCard(ui,args) {
   const {store}=ui;
-  const [action,id,searchId]=args.split(' ');
+  let [action,id,searchId]=args.split(' ');
   const job=store.getJob(id);
   if(!job) throw Error('Job not found');
   const context=ui.session.state?.browse;
   const page=context?.ids.includes(id)?context:null;
   const search=store.get('searches',searchId||page?.searchId||0);
+  if(action==='unsave'){
+    const {folders=[],language}=store.config();
+    const names=folders.filter(f=>f.ids.includes(id)).map(f=>f.name);
+    if(names.length&&!['keep','all'].includes(searchId)){
+      return ui.showControls(names.join(', '),{inline_keyboard:[
+        [key(words(language,'Keep in folders','Оставить в папках','Остави в папките'),'job unsave '+id+' keep')],
+        [key(words(language,'Remove everywhere','Убрать везде','Премахни навсякъде'),'job unsave '+id+' all')],
+        [key('Cancel','job show '+id)]]},{browse:page});
+    }
+    if(searchId==='all') store.patch({folders:folders.map(f=>({...f,ids:f.ids.filter(x=>x!==id)}))});
+  }
   const notices={saved:'Job saved.',unsave:'Removed from saved jobs.',applied:'Application recorded.',unapply:'Application mark removed.',hidden:'Job hidden from search.',unhide:'Job restored.'};
   if(page?.size) page.page=Math.floor(page.ids.indexOf(id)/page.size)+1;
   if(action==='next'&&page&&['saved','hidden','applied'].includes(searchId)){
