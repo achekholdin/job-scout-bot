@@ -60,3 +60,8 @@ Use /rank score 40 75 to sort by fit, require 40% in results and 75% for notific
 ## 3.0.25 · search-intelligence
 
 Run /diagnose 1 for independent counts of additional matches without each constraint. /set 1 synonyms on expands selected English terms locally. Add full-text groups using /set 1 rules Java | Python & SQL & !Lead (one alternative per group, all groups required, ! excludes). Clear with /set 1 rules -. Site queries still use original keywords.
+
+
+## 3.0.26 · daily-experience
+
+Create folders with /folder create NAME. Use Folders on a card to toggle membership, Compare to select up to three jobs and Later for reminders. Removing from a folder keeps the saved mark. Save, hide or mark applied and move to the next card in one tap. /rank also supports published, company and salary (raw advertised maximum, without currency or period conversion). Daily digests include role details and current application counts.

@@ -37,7 +37,7 @@ const personalRows=[
   [key('Saved jobs','saved'),key('Applications','track')],
   [key('Searches','filters'),key('Create search','setup')],
   [key('My week','weekly'),key('Excluded companies','companies')],
-  [key('My profile','career')],
+  [key('My profile','career'),key('Folders','folder')],
   [key('Notifications','notifications'),key('Help','help')],
 ];
 export const memberMenu={inline_keyboard:personalRows};

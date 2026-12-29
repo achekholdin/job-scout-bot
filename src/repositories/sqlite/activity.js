@@ -2,6 +2,11 @@
 // Details stay private and are only reachable while that mark exists.
 export function createActivity(db) {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS job_tasks(
+      user_id TEXT REFERENCES users(user_id) ON DELETE CASCADE,
+      job_id TEXT REFERENCES jobs(id) ON DELETE CASCADE,
+      kind TEXT, due INTEGER, state TEXT, label TEXT, PRIMARY KEY(user_id,job_id,kind)
+    );
     CREATE TABLE IF NOT EXISTS application_details(
       user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
       job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
@@ -52,6 +57,15 @@ export function createActivity(db) {
     }
     return {
       application,update,
+      schedule(id,kind,due,label){
+        if(!due) return db.prepare('DELETE FROM job_tasks WHERE user_id=? AND job_id=? AND kind=?').run(userId,id,kind);
+        db.prepare("INSERT OR REPLACE INTO job_tasks VALUES(?,?,?,?,'pending',?)").run(userId,id,kind,due,label);
+      },
+      nextTask:()=>db.prepare(`SELECT t.job_id id,t.kind,t.due,t.label,json_extract(j.data,'$.title') title
+        FROM job_tasks t JOIN jobs j ON j.id=t.job_id WHERE t.user_id=? AND (j.owner_id IS NULL OR j.owner_id=t.user_id)
+        AND t.due<=? AND t.state='pending' ORDER BY t.due LIMIT 1`).get(userId,Date.now()),
+      moveTask:(row,from,to)=>db.prepare('UPDATE job_tasks SET state=? WHERE user_id=? AND job_id=? AND kind=? AND due=? AND state=?')
+        .run(to,userId,row.id,row.kind,row.due,from).changes===1,
       counts:()=>Object.fromEntries(db.prepare(`SELECT ${stage} AS label,count(*) AS n ${applied} GROUP BY label`)
         .all(userId).map(row=>[row.label,row.n])),
       list:(filter,page)=>db.prepare(`SELECT m.job_id AS id,json_extract(j.data,'$.title') AS title,

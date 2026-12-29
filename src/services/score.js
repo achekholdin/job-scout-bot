@@ -38,10 +38,10 @@ export function fits(result,minimum){
 export function ranking(ui,args){
   if(args){
     const [sort,min,alert,...extra]=args.split(/\s+/);
-    if(!['score','skills','recent'].includes(sort)||extra.length||![min,alert].every(v=>/^(100|\d{1,2})$/.test(v)))
+    if(!['score','skills','recent','published','company','salary'].includes(sort)||extra.length||![min,alert].every(v=>/^(100|\d{1,2})$/.test(v)))
       throw Error('Example: /rank score 40 75');
     ui.store.patch({rank:{sort,min:+min,alert:+alert}});
   }
   const r=ui.store.config().rank||{};
-  return ui.replies.send('Sort: '+(r.sort||'skills')+' · minimum '+(r.min||0)+'% · alerts '+(r.alert||0)+'%\n/rank score 40 75\nSort by score, skills or recent. Set up /career first. Reset with /rank skills 0 0.');
+  return ui.replies.send('Sort: '+(r.sort||'skills')+' · minimum '+(r.min||0)+'% · alerts '+(r.alert||0)+'%\n/rank score 40 75\nSort by score, skills, recent, published, company or salary. Set up /career first. Reset with /rank skills 0 0.');
 }

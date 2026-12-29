@@ -169,6 +169,12 @@ export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'ma
   if(period==='diagnose') return diagnose(jobs,search,blocked,career,rank);
   const results = [];
   const offset = (page - 1) * size;
+  const sorters={
+    published:(a,b)=>(Date.parse(b.publishedAt)||0)-(Date.parse(a.publishedAt)||0),
+    salary:(a,b)=>(b.salary?.max||0)-(a.salary?.max||0),
+    company:(a,b)=>(a.company||'').localeCompare(b.company||'')
+  };
+  const sort=sorters[rank.sort];
   const byScore=rank.sort==='score';
   const buckets = byScore?Array.from({length:101},()=>[]):rank.sort!=='recent'&&search.skills?.length ? Array.from({length:search.skills.length+1},()=>[]) : null;
   const limit = offset + size + 1;
@@ -182,6 +188,7 @@ export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'ma
     const fit=career||byScore||rank.min?score(job,career):null;
     if(fit&&!fits(fit,rank.min)) continue;
     if(fit?.label) evaluation.reasons.unshift(fit.label);
+    if(sort){results.push({...job,evaluation});continue;}
     if (buckets) {
       // Scores are small integers. Preserve the repository order for ties
       // and only retain enough entries per score to satisfy this page.
@@ -194,6 +201,7 @@ export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'ma
     if (results.length === size) return {jobs: results, hasMore: true};
     results.push({...job, evaluation});
   }
+  if(sort) return {jobs:results.sort(sort).slice(offset,offset+size),hasMore:results.length>offset+size};
   if (!buckets) return {jobs: results, hasMore: false};
   const ranked = buckets.reverse().flat();
   return {jobs: ranked.slice(offset, offset + size), hasMore: ranked.length > offset + size};

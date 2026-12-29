@@ -116,14 +116,18 @@ export class Delivery {
       await this.slots.take(user.userId);
       if (this.stopped || !ready(user,clock(),true) || !lease.renew() || localDay(user.config(),clock()) !== day) return;
       const jobs = [];
-      let text = 'Daily digest';
+      const config=user.config();
+      const counts=user.applicationCounts();
+      let text = 'Daily digest · '+day+'\nApplications sent: '+(counts.sent||0)+' · Interviews: '+(counts.interview||0);
       for (const job of user.pending(batch.through)) {
         const hits = this.matching(user,job);
         if (!hits.length) { user.suppress(job.id); continue; }
         const label = job.source?.startsWith('Adzuna ') ? ' · Adzuna' : '';
         const names = hits.map(s=>s.name).join(', ').slice(0,160);
         const link = [job.applyUrl,job.url].find(url => url && url.length <= 3500) || '/find';
-        const item = `\n\n${job.title.slice(0,125)}${label}\n${names}\n${link}`;
+        const fit=score(job,config.career);
+        const info=[fit.label,job.company,job.location,job.mode,job.salary?.max&&job.salary.max+' '+job.salary.currency].filter(Boolean).join(' · ');
+        const item = `\n\n${job.title.slice(0,100)}${label}\n${info.slice(0,110)}\n${names.slice(0,80)}\n${link}`;
         if (text.length + item.length > 3900 && jobs.length) break;
         text += item;
         jobs.push(job);
@@ -173,7 +177,7 @@ export class Delivery {
     await this.slots.take(user.userId);
     if(this.stopped || !ready(user,clock(),daily) || !lease.renew() || !user.claimReminder(row)) return;
     try {
-      await this.tg.send(user.userId,'Application follow-up · '+row.title,
+      await this.tg.send(user.userId,(row.label||'Application follow-up')+' · '+row.title,
         {inline_keyboard:[[{text:'Open job',callback_data:'job show '+row.id},{text:'Applications',callback_data:'applied'}]]});
     } catch(error) {
       this.store.metrics.deliveryErrors++;

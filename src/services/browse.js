@@ -90,6 +90,13 @@ export function jobCard(ui,args) {
   const page=context?.ids.includes(id)?context:null;
   const search=store.get('searches',searchId||page?.searchId||0);
   const notices={saved:'Job saved.',unsave:'Removed from saved jobs.',applied:'Application recorded.',unapply:'Application mark removed.',hidden:'Job hidden from search.',unhide:'Job restored.'};
+  if(action==='next'&&page&&['saved','hidden','applied'].includes(searchId)){
+    const next=page.ids[page.ids.indexOf(id)+1];
+    if(next){
+      store.setJobAction(id,searchId);
+      return jobCard(ui,'show '+next);
+    }
+  }
   if(action==='show') {
     store.viewJob(id);
     if(page?.unread&&!page.unread.includes(id)) page.unread.push(id);
@@ -101,6 +108,7 @@ export function jobCard(ui,args) {
   const buttons=jobActions(job,marks);
   const rows=buttons.inline_keyboard;
   if(marks.includes('applied')) rows.push([key('Manage application','track '+id)]);
+  rows.push([key('Folders','folder edit '+id),key('Compare','folder compare '+id),key('Later','folder delay '+id)]);
   rows.push([key('Check availability','availability '+id)]);
   if(job.company?.trim()) rows.push([key('Exclude company','companies block '+id)]);
   if(action==='hidden') rows.push(['role','country','mode'].map((value,i)=>key(['Different role','Country','Work setup'][i],'feedback '+value+' '+id)));
@@ -109,6 +117,7 @@ export function jobCard(ui,args) {
     const navigate=[];
     if(index) navigate.push(key('Previous job','job show '+page.ids[index-1]));
     if(index<page.ids.length-1) navigate.push(key('Next job','job show '+page.ids[index+1]));
+    if(index<page.ids.length-1) rows.push([key('Save & next','job next '+id+' saved'),key('Hide & next','job next '+id+' hidden'),key('Applied & next','job next '+id+' applied')]);
     if(navigate.length) rows.push(navigate);
   }
   rows.push([key(page?'Back to results':'Find jobs',page?.back||'find'),home()]);

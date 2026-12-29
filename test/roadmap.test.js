@@ -70,3 +70,20 @@ test('optional synonyms, grouped requirements and diagnosis share evaluation',t=
   assert.equal(d.counts['No salary threshold'],1);
   assert.equal(d.partial,1);
 });
+
+import {organize} from '../src/services/organizer.js';
+test('folders save a job, later reminders are claimed once and scoped',t=>{
+  const {db,ingest}=setup(t);
+  ingest([job()]);
+  const id=job().id;
+  organize({store:db,showControls(){}},'toggle '+id+' 0');
+  assert.deepEqual(db.marks(id),['saved']);
+  db.schedule(id,'later',Date.now()-1,'Revisit job');
+  db.allow('77');
+  assert.equal(db.forUser('77').dueReminder(),undefined);
+  const row=db.dueReminder();
+  assert.ok(db.claimReminder(row));
+  assert.ok(!db.claimReminder(row));
+  db.finishReminder(row,'sent');
+  assert.ok(!db.dueReminder());
+});

@@ -69,9 +69,13 @@ class UserStore {
   applicationCounts() { return this.#scope.activity.counts(); }
   applicationList(stage,page) { return this.#scope.activity.list(stage,page); }
   weeklyStats() { return this.#scope.activity.week(); }
-  dueReminder() { return this.#scope.activity.due(); }
-  claimReminder(row) { return this.#scope.activity.claim(row); }
-  finishReminder(row,result) { return this.#scope.activity.finish(row,result); }
+  schedule(id,kind,due,label){
+    if(!this.getJob(id)) throw Error('Job unavailable');
+    this.#scope.activity.schedule(id,kind,due,label);
+  }
+  dueReminder() { return this.#scope.activity.due()||this.#scope.activity.nextTask(); }
+  claimReminder(row) { if(row.kind) return this.#scope.activity.moveTask(row,'pending','unconfirmed'); return this.#scope.activity.claim(row); }
+  finishReminder(row,result) { if(row.kind) return this.#scope.activity.moveTask(row,'unconfirmed',result); return this.#scope.activity.finish(row,result); }
   viewJob(id) { return this.#scope.jobs.view(id); }
   marks(id) { return this.#scope.jobs.marks(id); }
   getJob(id) { return this.#scope.jobs.get(id); }
