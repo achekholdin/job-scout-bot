@@ -1,0 +1,79 @@
+import {countries,pay,linkFor,mode,fitLabel,when,words,state} from './listing.js';
+import {score} from './score.js';
+import {evaluate} from '../core.js';
+import {tr} from './i18n.js';
+const key=(text,callback_data)=>({text,callback_data});
+const lines=items=>items.filter(Boolean).join('\n');
+export function card(ui,job,page,action,notice,searchId){
+  const {store}=ui,id=job.id,config=store.config(),lang=config.language;
+  const say=(...args)=>words(lang,...args);
+  const marks=store.marks(id);
+  const applied=marks.includes('applied'),hidden=marks.includes('hidden'),saved=marks.includes('saved');
+  const fit=score(job,config.career);
+  const open=job.active!==false;
+  const button=(text,cmd)=>key(text,'job '+cmd+' '+id);
+  const back=button('View job','show');
+  const show=(text,rows)=>ui.showControls(text,{inline_keyboard:rows},{browse:page});
+  const title='🔎 '+job.title;
+  const employer=[job.company,job.location,mode(job,lang)].filter(Boolean).join(' · ');
+  const country=countries(job,lang);
+  const salary=pay(job.salary,lang)||say('Salary not listed','Зарплата не указана','Заплата не е посочена');
+  const source=[job.source,job.lastSeenAt&&say('Last seen ','Проверено ','Проверено ')+when(job.lastSeenAt,config)].filter(Boolean).join(' · ');
+  const heading=lines([title,employer,country,salary]);
+  const index=page?.ids.indexOf(id);
+  const move=(label,step)=>key(label,'job show '+page.ids[index+step]);
+  const more=button(say('More','Ещё','Още'),'more');
+  const why=button(say('Why this match?','Почему подходит?','Защо съвпада?'),'why');
+  const history=key('Manage application','track '+id);
+  if(action==='more'||action==='hidden'){
+    const rows=[
+      [key('Folders','folder edit '+id),key('Compare','folder compare '+id),key('Later','folder delay '+id)],
+      [key('CV tools','cv job '+id),key('Analyze fit','coach analyze '+id)],
+      [key('Prepare interview','coach practice '+id),why],
+      [key('Check availability','availability '+id)]];
+    if(job.company) rows.push([key('Follow company','follow add '+id),key('Similar jobs','follow similar '+id)]);
+    if(applied) rows.push([history,button('✓ Undo applied','unapply')]);
+    if(page&&index<page.ids.length-1&&open) rows.push(['saved','hidden','applied'].map((a,i)=>key(['Save & next','Hide & next','Applied & next'][i],'job next '+id+' '+a)));
+    if(hidden) rows.push(['role','country','mode'].map((v,i)=>key(['Different role','Country','Work setup'][i],'feedback '+v+' '+id)));
+    rows.push([button(hidden?'Undo hide':'Not interested',hidden?'unhide':'hidden'),...(job.company?[key('Exclude company','companies block '+id)]:[])],[back]);
+    return show(lines([title,notice]),rows);
+  }
+  if(action==='why'){
+    const search=store.get('searches',page?.searchId||0);
+    const evaluation=search&&evaluate(job,{...search,enabled:true});
+    return show(lines([heading,fitLabel(fit,lang),...fit.lines,search?.name,evaluation?.reasons.join(' · ')]),[[key('My profile','career')],[back]]);
+  }
+  if(action==='details'||action.startsWith('full')){
+    const num=Number(action.slice(4))||0;
+    const desc=job.description||'';
+    const rows=[];
+    if(num>0) {
+      const nav=[];
+      if(num>1) nav.push(button('Previous page','full'+(num-1)));
+      if(Array.from(desc).length>num*1650) nav.push(button('Next page','full'+(num+1)));
+      if(nav.length) rows.push(nav);
+      return show(lines([title,Array.from(desc).slice((num-1)*1650,num*1650).join('')]),[...rows,[back]]);
+    }
+    if(desc.length>650) rows.push([button(say('Full description','Полное описание','Цялото описание'),'full1')]);
+    return show(lines([heading,job.level,job.employmentType,source,job.listedBy?.join(', '),job.latestChange,desc.slice(0,650), 'Mark applied records your application here. It does not send a résumé.']),[...rows,[why,more],[back]]);
+  }
+  const link=linkFor(job);
+  const rows=[];
+  if(open) rows.push([link?{text:'Open job',url:link}:button('Original link','link')]);
+  const save=button(saved?'✓ Unsave':'Save',saved?'unsave':'saved');
+  rows.push([save,...(applied?[history]:open?[button('Mark applied','applied')]:[key('Similar jobs','follow similar '+id)])]);
+  rows.push([button(say('Details','Подробнее','Подробности'),'details'),more]);
+  const nav=[];
+  if(page&&index>0) nav.push(move('Previous job',-1));
+  nav.push(key(page?'Back to results':'Find jobs',page?.back||'find'));
+  if(page&&index<page.ids.length-1) nav.push(move('Next job',1));
+  rows.push(nav);
+  const search=store.get('searches',searchId||page?.searchId||0);
+  const review=search&&evaluate(job,{...search,enabled:true});
+  const skills=(config.career?.skills||[]).filter(s=>job.description?.toLowerCase().includes(s.toLowerCase()));
+  const text=lines([heading,review?.kind==='incomplete'&&review.reasons.join(' · '),open&&fitLabel(fit,lang),[job.level,job.employmentType].filter(Boolean).join(' · '),
+    skills.slice(0,5).join(' · '),job.description?.slice(0,145),state(job,lang)+' · '+source,
+    job.publishedAt&&say('Published ','Опубликовано ','Публикувана ')+when(job.publishedAt,config),
+    page&&((index+1)+' / '+page.ids.length),notice]);
+  return show(text,rows);
+}

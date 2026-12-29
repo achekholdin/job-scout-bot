@@ -131,6 +131,7 @@ test('cards return to the same query and page, undo marks and isolate views by u
   await ui.click('Save');
   await ui.click('Mark applied');
   await ui.click('✓ Unsave');
+  await ui.click('More');
   await ui.click('✓ Undo applied');
   await ui.click('Next job');
   await ui.click('Previous job');
@@ -175,6 +176,7 @@ test('excluding a company is personal, applies to new imports and can be reverse
   await ui.send('/find');
   await ui.click('1. Example · QA Engineer');
   await ui.click('Save');
+  await ui.click('More');
   await ui.click('Exclude company');
   await ui.click('Exclude company');
   ui.ingest([companyJob(2)]);
@@ -268,6 +270,7 @@ test('localized job actions, profile, CV, folder and tracker work in one chat',a
   await ui.send('/cv add main SQL');
   await ui.send('/find');
   await ui.click('1. Sample · QA Engineer');
+  await ui.click('Ещё');
   await ui.click('Работа с резюме');
   await ui.click('main · 1/1');
   assert.match(ui.last.text,/SQL/);
@@ -278,4 +281,18 @@ test('localized job actions, profile, CV, folder and tracker work in one chat',a
   await ui.click('Изменить статус');
   await ui.click('Техническое интервью');
   assert.equal(ui.user.application(j.id).stage,'technical');
+});
+
+test('title first, four action rows and complete paged description',async t=>{
+  const ui=setup(t);
+  ui.ingest([1,2,3].map(i=>normalizeJob({title:'QA Engineer',url:'https://example.org/'+i,description:'x'.repeat(2500)+'END'})));
+  await ui.send('/find');
+  await ui.click(ui.last.markup.inline_keyboard.flat()[1].text);
+  assert.match(ui.last.text,/^🔎 QA Engineer/);
+  assert.equal(ui.last.markup.inline_keyboard.length,4);
+  assert.equal(ui.last.markup.inline_keyboard.flat().length,8);
+  await ui.click('Details');
+  await ui.click('Full description');
+  await ui.click('Next page');
+  assert.match(ui.last.text,/END/);
 });

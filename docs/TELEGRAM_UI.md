@@ -105,3 +105,8 @@ Set /career country BG to enforce a country of residence for remote roles. Offic
 ## 3.0.34 · localized-formats
 
 The same pay formatter is used in search, comparison, cards and alerts. Amounts use your interface language and retain the original currency, pay period and tax basis.
+
+
+## 3.0.35 · compact-card
+
+The primary card starts with the title. Details provides the complete stored description in pages. More opens secondary actions, CV tools, reminders, company controls and undo.

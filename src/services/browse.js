@@ -1,8 +1,6 @@
-import {countries,pay,linkFor,mode,fitLabel} from './listing.js';
-import {score} from './score.js';
+import {countries,pay,mode} from './listing.js';
 import {freshness} from './freshness.js';
-import {evaluate} from '../core.js';
-import {jobActions,jobMessage} from '../telegram.js';
+import {card} from './card.js';
 
 const key=(text,callback_data)=>({text,callback_data});
 const home=()=>key('Main menu','menu');
@@ -98,34 +96,11 @@ export function jobCard(ui,args) {
     }
   }
   if(action==='link') return ui.replies.document('listing.txt',[job.url,job.applyUrl].filter(Boolean).join('\n'));
+  if(['more','details','why'].includes(action)||/^full\d+$/.test(action)) return card(ui,job,page,action);
   if(action==='show') {
     store.viewJob(id);
     if(page?.unread&&!page.unread.includes(id)) page.unread.push(id);
   }
   else if(!Object.hasOwn(notices,action)||!store.setJobAction(id,action)) throw Error('Job not found');
-  const why=search&&evaluate(job,{...search,enabled:true});
-  const match=why&&why.kind!=='excluded';
-  const marks=store.marks(id);
-  const buttons=jobActions(job,marks);
-  const rows=buttons.inline_keyboard;
-  if(marks.includes('applied')) rows.push([key('Manage application','track '+id)]);
-  rows.push([key('CV tools','cv job '+id)]);
-  rows.push([key('Analyze fit','coach analyze '+id),key('Prepare interview','coach practice '+id)]);
-  rows.push([key('Folders','folder edit '+id),key('Compare','folder compare '+id),key('Later','folder delay '+id)]);
-  rows.push([key('Check availability','availability '+id)]);
-  if(job.company?.trim()) rows.push([key('Follow company','follow add '+id),key('Similar jobs','follow similar '+id),key('Exclude company','companies block '+id)]);
-  if(action==='hidden') rows.push(['role','country','mode'].map((value,i)=>key(['Different role','Country','Work setup'][i],'feedback '+value+' '+id)));
-  if(page) {
-    const index=page.ids.indexOf(id);
-    const navigate=[];
-    if(index) navigate.push(key('Previous job','job show '+page.ids[index-1]));
-    if(index<page.ids.length-1) navigate.push(key('Next job','job show '+page.ids[index+1]));
-    if(job.active!==false&&index<page.ids.length-1) rows.push([key('Save & next','job next '+id+' saved'),key('Hide & next','job next '+id+' hidden'),key('Applied & next','job next '+id+' applied')]);
-    if(navigate.length) rows.push(navigate);
-  }
-  rows.push([key(page?'Back to results':'Find jobs',page?.back||'find'),home()]);
-  const fit=score(job,store.config().career);
-  if(job.active!==false&&!linkFor(job)) rows.push([key('Original link','job link '+id)]);
-  const text=[job.listedBy?.length>1?'Also listed by: '+job.listedBy.join(', '):'',job.latestChange&&'Last change · '+job.latestChange,fitLabel(fit,store.config().language),...fit.lines,jobMessage(job,match?[search.name]:[],match?why.reasons.join(' · '):why?'Search settings have changed.':'',true,store.config().language)].filter(Boolean).join('\n');
-  return ui.showControls((notices[action]?notices[action]+'\n':'')+'Status: '+freshness(job)+(job.lastSeenAt?' · last seen '+new Date(job.lastSeenAt).toISOString().slice(0,10):'')+'\n'+text,buttons,{browse:page});
+  return card(ui,job,page,action,notices[action],search?.id);
 }
