@@ -1,3 +1,4 @@
+import {expand} from './services/intelligence.js';
 import { createHash } from 'node:crypto';
 export const defaults = {
   paused: false, timezone: 'Europe/Sofia', quiet: '22:00-08:00',
@@ -104,10 +105,15 @@ export function evaluate(job, s) {
   const title = norm(job.title);
   let body;
   const fullText = () => body ??= norm(`${job.title} ${job.description || ''}`);
-  const titleHit = s.keywords.find(term=>contains(title,term));
-  const keyword = titleHit || (s.scope==='all' && s.keywords.find(term=>contains(fullText(),term)));
+  const terms=s.synonyms?s.keywords.flatMap(expand):s.keywords;
+  const titleHit = terms.find(term=>contains(title,term));
+  const keyword = titleHit || (s.scope==='all' && terms.find(term=>contains(fullText(),term)));
   if (s.keywords.length && !keyword) return rejected;
   if (s.exclude.length && s.exclude.some(term=>contains(s.scope==='all'?fullText():title,term))) return rejected;
+  for(const rule of s.rules||[]){
+    const hit=rule.words.some(t=>(s.synonyms?expand(t):[t]).some(word=>contains(fullText(),word)));
+    if(hit===rule.negative) return rejected;
+  }
   if (s.role==='qa') {
     const role = qaTitles.find(term=>contains(title,term));
     if (!role) return rejected;
@@ -135,7 +141,7 @@ export function evaluate(job, s) {
     if(!unknown('region','location missing')) return rejected;
   }
   if (s.locations.length && !(job.location ? any(job.location, s.locations) : unknown('location','location missing'))) return rejected;
-  if (s.levels.length && !(job.level ? any(job.level, s.levels) : unknown('level','level missing'))) return rejected;
+  if (s.levels.length && !(job.level ? any(job.level, s.synonyms?s.levels.flatMap(expand):s.levels) : unknown('level','level missing'))) return rejected;
   const modes=s.modes?.length?s.modes:s.mode&&s.mode!=='any'?[s.mode]:[];
   if(modes.length) {
     if(!job.mode||job.mode==='unknown') { if(!unknown('mode','work setup missing')) return rejected; }

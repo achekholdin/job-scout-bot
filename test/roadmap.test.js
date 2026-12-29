@@ -56,3 +56,17 @@ test('ranking accounts for missing data, required skills and hard search constra
   assert.deepEqual(db.catalog(defaultSearch).jobs.map(j=>j.id),[job(2).id]);
   assert.equal(db.catalog({...defaultSearch,exclude:['QA']}).jobs.length,0);
 });
+
+import {parseRules} from '../src/services/intelligence.js';
+test('optional synonyms, grouped requirements and diagnosis share evaluation',t=>{
+  const {db,ingest}=setup(t);
+  const j={...job(),title:'Software Tester',description:'Python and JS'};
+  const s={...defaultSearch,synonyms:true,rules:parseRules('Java | Python & JavaScript & !Lead')};
+  assert.equal(evaluate(j,s).kind,'match');
+  assert.equal(evaluate({...j,description:'Python JS Lead'},s).kind,'excluded');
+  assert.throws(()=>parseRules('Java & '));
+  ingest([j]);
+  const d=db.catalog({...s,salaryMin:2000},1,5,'','match','diagnose');
+  assert.equal(d.counts['No salary threshold'],1);
+  assert.equal(d.partial,1);
+});

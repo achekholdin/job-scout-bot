@@ -56,6 +56,7 @@ export function browse(ui,cmd,args) {
       if(last) heading+='\nLast source update: '+new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'short',timeZone:store.config().timezone}).format(last);
     }
     const choices=Object.entries(periods).filter(([k])=>k!==route).map(([k,name])=>key(name,target(k,1)));
+    rows.push([key('Search diagnostics','diagnose '+id)]);
     rows.push(choices.slice(0,2),choices.slice(2),[key('Edit search','filter '+search.id),key('Notifications','notifications')]);
   }
   const lines=jobs.map((j,i)=>{

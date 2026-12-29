@@ -55,3 +55,8 @@ Use /career for profile fields and examples. Separate skills, required, avoid, m
 ## 3.0.24 · match-score
 
 Use /rank score 40 75 to sort by fit, require 40% in results and 75% for notifications. /rank skills 0 0 restores defaults. Required and avoid terms in /career always filter matches. Only configured criteria contribute. Missing evidence earns zero points. Data percentage shows the share of weighted criteria with evidence. Scores are keyword heuristics, not hiring probabilities.
+
+
+## 3.0.25 · search-intelligence
+
+Run /diagnose 1 for independent counts of additional matches without each constraint. /set 1 synonyms on expands selected English terms locally. Add full-text groups using /set 1 rules Java | Python & SQL & !Lead (one alternative per group, all groups required, ! excludes). Clear with /set 1 rules -. Site queries still use original keywords.

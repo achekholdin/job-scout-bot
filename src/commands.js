@@ -6,6 +6,7 @@ import { defaultSearch, list, evaluate, matches } from './core.js';
 import { boards, boardFromUrl, validBoard, careerSite, sameSource } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
+import {parseRules} from './services/intelligence.js';
 import {ranking} from './services/score.js';
 import {career} from './services/profile.js';
 import {checkListing} from './services/freshness.js';
@@ -157,6 +158,8 @@ function filterValue(search, field) {
 
 export function setField(s,field,value) {
   if(['keywords','skills','exclude','locations','levels'].includes(field)) {const v=list(value==='-'?'':value);if(field==='keywords'&&!v.length&&s.role!=='qa')throw Error('Enter at least one keyword');s[field]=v;}
+  else if(field==='rules') s.rules=parseRules(value);
+  else if(field==='synonyms'&&['on','off'].includes(value)) s.synonyms=value==='on';
   else if(field==='missing') {
     const [key,policy,...extra]=value.split(/\s+/);
     if(extra.length||!['location','region','salary','mode','level','remote','mobility'].includes(key)||!['review','allow','reject','default'].includes(policy))
@@ -656,6 +659,17 @@ class Conversation {
     try {
       if(['start','menu','filters','searches','add','find','incomplete','saved','applied','sources','set','remove'].includes(cmd)) {
         this.session.clear();
+      }
+      if(cmd==='diagnose'){
+        const s=this.store.get('searches',args);
+        if(!s) throw Error('Use /diagnose SEARCH_ID');
+        const d=this.store.catalog(s,1,5,'','match','diagnose');
+        const lines=[s.name+' · '+d.total+' checked','Confirmed: '+d.confirmed,'Missing details: '+d.partial,
+          'Excluded by profile: '+d.profile,'Additional matches per independent change:',
+          ...Object.entries(d.counts).map(([k,n])=>k+' +'+n),
+          'Synonyms: '+(s.synonyms?'on':'off'),'Rules: '+(s.rules||[]).map(r=>(r.negative?'!':'')+r.words.join(' | ')).join(' & '),
+          '/set '+s.id+' synonyms on','/set '+s.id+' rules Java | Python & !Lead'];
+        return this.showControls(lines.join('\n'),keyboard([button('Edit search','filter '+s.id),button('Missing details','incomplete '+s.id)]));
       }
       if(cmd==='rank') return ranking(this,args);
       if(cmd==='career') return career(this,args);

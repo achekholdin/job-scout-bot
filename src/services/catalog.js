@@ -166,6 +166,7 @@ export function ingest({sources, jobs, notifications, transaction, settings}, it
 }
 
 export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'match', period,blocked,{career,rank={}}={}) {
+  if(period==='diagnose') return diagnose(jobs,search,blocked,career,rank);
   const results = [];
   const offset = (page - 1) * size;
   const byScore=rank.sort==='score';
@@ -196,4 +197,26 @@ export function catalog(jobs, search, page = 1, size = 5, query = '', kind = 'ma
   if (!buckets) return {jobs: results, hasMore: false};
   const ranked = buckets.reverse().flat();
   return {jobs: ranked.slice(offset, offset + size), hasMore: ranked.length > offset + size};
+}
+
+function diagnose(jobs,search,blocked,career,rank){
+  const filter={...search,enabled:true};
+  const alternatives={
+    'Any format':{modes:[],mode:'any'},'Any level':{levels:[]},
+    'Any location':{regions:[],locations:[],remoteFrom:''},'No salary threshold':{salaryMin:0},
+    'No extra rules':{rules:[]},'No title restrictions':{keywords:[],role:''}
+  };
+  const counts=Object.fromEntries(Object.keys(alternatives).map(k=>[k,0]));
+  let total=0,confirmed=0,partial=0,profile=0;
+  for(const job of jobs.visible('')){
+    if(job.active===false||blocked.has(norm(job.company))) continue;
+    total++;
+    if(!fits(score(job,career),rank.min)){profile++;continue;}
+    const kind=evaluate(job,filter).kind;
+    if(kind==='match'){confirmed++;continue;}
+    if(kind==='incomplete') partial++;
+    for(const [name,changes] of Object.entries(alternatives))
+      if(matches(job,{...filter,...changes})) counts[name]++;
+  }
+  return {total,confirmed,partial,profile,counts};
 }
