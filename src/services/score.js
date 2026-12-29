@@ -1,11 +1,13 @@
-import {phrase,any} from '../core.js';
+import {phrase,any,remoteEligibility} from '../core.js';
 
 export function score(job,p={}){
   const body=job.title+' '+(job.description||'');
   const gaps=(p.required||[]).filter(skill=>!phrase(body,skill));
   const avoid=(p.avoid||[]).filter(skill=>phrase(body,skill));
-  const blocked=Boolean(gaps.length||avoid.length);
+  const conflict=p.country&&job.mode==='remote'&&remoteEligibility(job,p.country)===false;
+  const blocked=Boolean(gaps.length||avoid.length||conflict);
   const lines=[];
+  if(conflict) lines.push('Remote unavailable from '+p.country);
   if(gaps.length) lines.push('Required skills not found: '+gaps.join(', '));
   if(avoid.length) lines.push('Avoid: '+avoid.join(', '));
   let total=0,known=0,points=0;
@@ -26,10 +28,13 @@ export function score(job,p={}){
   if(p.minimum||p.desired){
     const [amount,currency,period,kind]=(p.minimum||p.desired).split(' ');
     const s=job.salary;
-    add('Salary',10,s?.currency===currency&&s.period===period&&s.kind===kind&&Number.isFinite(s.max)?s.max>=Number(amount):null);
+    const comparable=s?.currency===currency&&s.period===period&&s.kind===kind;
+    const points=!comparable?null:Number.isFinite(s.min)&&s.min>=+amount?1:
+      !Number.isFinite(s.max)?null:s.max<+amount?0:0.5;
+    add(points===0.5?'Salary · partial':'Salary',10,points);
   }
   const value=total?Math.round(points*100/total):null;
-  const label=value===null?'':value+'% match · '+Math.round(known*100/total)+'% data';
+  const label=conflict||job.active===false||value===null?'':value+'% match · '+Math.round(known*100/total)+'% data';
   return {value,blocked,label,lines};
 }
 export function fits(result,minimum){

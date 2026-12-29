@@ -1,4 +1,5 @@
 import {localMarkup,localText,tr} from './i18n.js';
+import {pay,countries} from './listing.js';
 import {score,fits} from './score.js';
 import { matches, evaluate, quietNow, sleep, norm } from '../core.js';
 import { AssessmentService } from '../ai.js';
@@ -128,7 +129,7 @@ export class Delivery {
         const names = hits.map(s=>s.name).join(', ').slice(0,160);
         const link = [job.applyUrl,job.url].find(url => url && url.length <= 3500) || '/find';
         const fit=score(job,config.career);
-        const info=[fit.label,job.company,job.location,job.mode,job.salary?.max&&job.salary.max+' '+job.salary.currency].filter(Boolean).join(' · ');
+        const info=[pay(job.salary),countries(job),fit.label,job.company,job.location,job.mode].filter(Boolean).join(' · ');
         const item = `\n\n${job.title.slice(0,100)}${label}\n${info.slice(0,110)}\n${names.slice(0,80)}\n${link}`;
         if (text.length + item.length > 3900 && jobs.length) break;
         text += item;

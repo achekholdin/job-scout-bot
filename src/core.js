@@ -153,8 +153,8 @@ export function evaluate(job, s) {
     const annual={year:1,month:12};
     const ratio=v?.period===s.salaryPeriod ? 1 :
       s.salaryEquivalent ? annual[v?.period]/annual[s.salaryPeriod] : NaN;
-    const comparable = v && v.currency === s.salaryCurrency && v.kind === s.salaryKind && Number.isFinite(v.max) && Number.isFinite(ratio);
-    if (comparable ? v.max*ratio < s.salaryMin : !unknown('salary','salary unavailable or incomparable')) return rejected;
+    const comparable = v && v.currency === s.salaryCurrency && v.kind === s.salaryKind && (Number.isFinite(v.max)||Number.isFinite(v.min)&&v.min*ratio>=s.salaryMin) && Number.isFinite(ratio);
+    if (comparable ? (v.max??v.min)*ratio < s.salaryMin : !unknown('salary','salary unavailable or incomparable')) return rejected;
   }
   const skills=(s.skills||[]).filter(term=>contains(fullText(),term));
   return {kind:missing.length?'incomplete':'match',reasons:[...new Set([...reasons,...missing,...skills])],skills};

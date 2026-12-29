@@ -1,0 +1,23 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {parseHtml} from '../src/sources.js';
+import {pay,linkFor} from '../src/services/listing.js';
+import {jobActions,jobMessage} from '../src/telegram.js';
+import {score} from '../src/services/score.js';
+
+test('structured offers preserve lower, upper, exact and range semantics',()=>{
+  for(const [fields,text] of [[{minValue:2},'from 2'],[{maxValue:4},'up to 4'],[{value:3},'3'],[{minValue:2,maxValue:4},'2–4']]){
+    const data={'@type':'JobPosting',title:'QA',baseSalary:{currency:'EUR',value:fields}};
+    const [j]=parseHtml('<script type="application/ld+json">'+JSON.stringify(data)+'</script>',{url:'https://example.org'});
+    assert.equal(pay(j.salary),text+' EUR');
+  }
+});
+test('remote conflict, partial salary, long links and closed jobs',()=>{
+  const j={title:'QA',mode:'remote',remoteCountries:['DE'],salary:{min:2500,max:4000,currency:'EUR',period:'month',kind:'net'},
+    url:'https://example.org',applyUrl:'https://example.org/'+'x'.repeat(3100)};
+  assert.equal(score(j,{country:'BG'}).blocked,true);
+  assert.equal(score(j,{minimum:'3500 EUR month net'}).value,50);
+  assert.equal(linkFor(j),j.url);
+  assert.match(jobMessage(j,[]),/Remote from: DE/);
+  assert.ok(!jobActions({...j,active:false}).inline_keyboard.flat().some(b=>b.url||b.text==='Mark applied'));
+});

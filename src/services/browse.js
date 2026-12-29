@@ -1,3 +1,4 @@
+import {countries,pay,linkFor} from './listing.js';
 import {score} from './score.js';
 import {freshness} from './freshness.js';
 import {evaluate} from '../core.js';
@@ -7,7 +8,7 @@ const key=(text,callback_data)=>({text,callback_data});
 const home=()=>key('Main menu','menu');
 const periods={new:'Unviewed jobs',day:'Last 24 hours',week:'Last 7 days',find:'All matches',incomplete:'Missing details'};
 const summary=j=>[j.company,j.location,({remote:'Remote',hybrid:'Hybrid',onsite:'On-site'})[j.mode],
-  j.salary?.max ? ['Up to',j.salary.max,j.salary.currency,j.salary.period].filter(Boolean).join(' ') : ''].filter(Boolean).join(' · ');
+  countries(j),pay(j.salary)].filter(Boolean).join(' · ');
 const label=(j,i)=>`${i+1}. ${j.company?j.company.slice(0,20)+' · ':''}${j.title.slice(0,40)}`;
 function pageNumber(value) {
   const page=Number(value||1);
@@ -97,6 +98,7 @@ export function jobCard(ui,args) {
       return jobCard(ui,'show '+next);
     }
   }
+  if(action==='link') return ui.replies.document('listing.txt',[job.url,job.applyUrl].filter(Boolean).join('\n'));
   if(action==='show') {
     store.viewJob(id);
     if(page?.unread&&!page.unread.includes(id)) page.unread.push(id);
@@ -119,11 +121,12 @@ export function jobCard(ui,args) {
     const navigate=[];
     if(index) navigate.push(key('Previous job','job show '+page.ids[index-1]));
     if(index<page.ids.length-1) navigate.push(key('Next job','job show '+page.ids[index+1]));
-    if(index<page.ids.length-1) rows.push([key('Save & next','job next '+id+' saved'),key('Hide & next','job next '+id+' hidden'),key('Applied & next','job next '+id+' applied')]);
+    if(job.active!==false&&index<page.ids.length-1) rows.push([key('Save & next','job next '+id+' saved'),key('Hide & next','job next '+id+' hidden'),key('Applied & next','job next '+id+' applied')]);
     if(navigate.length) rows.push(navigate);
   }
   rows.push([key(page?'Back to results':'Find jobs',page?.back||'find'),home()]);
   const fit=score(job,store.config().career);
+  if(job.active!==false&&!linkFor(job)) rows.push([key('Original link','job link '+id)]);
   const text=[job.listedBy?.length>1?'Also listed by: '+job.listedBy.join(', '):'',job.latestChange&&'Last change · '+job.latestChange,fit.label,...fit.lines,jobMessage(job,match?[search.name]:[],match?why.reasons.join(' · '):why?'Search settings have changed.':'',true)].filter(Boolean).join('\n');
   return ui.showControls((notices[action]?notices[action]+'\n':'')+'Status: '+freshness(job)+(job.lastSeenAt?' · last seen '+new Date(job.lastSeenAt).toISOString().slice(0,10):'')+'\n'+text,buttons,{browse:page});
 }

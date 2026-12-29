@@ -95,3 +95,8 @@ Analyze fit and Prepare interview use skill evidence and excerpts for members. T
 ## 3.0.32 · localization
 
 Use /language en, /language ru or /language bg. Menus, guided setup, primary controls, help and common messages follow the account language. Some advanced prompts, diagnostic details, errors and generated text remain in English. Commands and field names stay the same across languages.
+
+
+## 3.0.33 · listing-accuracy
+
+Set /career country BG to enforce a country of residence for remote roles. Offices and eligible countries are shown separately. Pay ranges retain both limits. Closed listings no longer prompt a new application.

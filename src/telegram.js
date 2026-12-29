@@ -1,3 +1,4 @@
+import {pay,linkFor,countries} from './services/listing.js';
 export class Telegram {
   constructor(token,fetcher=fetch,metrics) {this.token=token;this.fetcher=fetcher;this.metrics=metrics;}
   async call(method,data={}) {
@@ -73,7 +74,8 @@ export const adminMenu={inline_keyboard:[
 ]};
 export function jobActions(j,marks=[]) {
   const saved=marks.includes('saved'), applied=marks.includes('applied');
-  const link=j.applyUrl||j.url;
+  const link=linkFor(j);
+  if(j.active===false) return {inline_keyboard:[[key(saved?'✓ Unsave':'Save',`job ${saved?'unsave':'saved'} ${j.id}`)]]};
   const rows=[];
   if(link?.startsWith('https://') && link.length<=1024) rows.push([{text:'Open job',url:link}]);
   rows.push([
@@ -83,14 +85,12 @@ export function jobActions(j,marks=[]) {
   return {inline_keyboard:rows};
 }
 export function jobMessage(j,hits,ai='',details=false) {
-  const s=j.salary;
-  const salary=Number.isFinite(s?.max)
-    ? `${Number.isFinite(s.min)&&s.min!==s.max?`${s.min}–`:''}${s.max}${s.currency?` ${s.currency}`:''}${s.period?` / ${s.period}`:''}${s.kind&&s.kind!=='unknown'?` (${s.kind})`:''}`
-    : '';
+  const salary=pay(j.salary);
   const lines=[`🔎 ${j.title}`];
   if(j.company?.trim()) lines.push(`Company: ${j.company}`);
   if(j.location?.trim()) lines.push(`Location: ${j.location}`);
   if(j.mode?.trim()&&j.mode!=='unknown') lines.push('Format: '+({remote:'Remote',hybrid:'Hybrid',onsite:'On-site'}[j.mode]||j.mode));
+  if(countries(j)) lines.push(countries(j));
   if(salary) lines.push(`Salary: ${salary}`);
   if(j.source) lines.push(`Source: ${j.source}`);
   if(hits.length) lines.push(`Searches: ${hits.join(', ')}`);
@@ -102,6 +102,7 @@ export function jobMessage(j,hits,ai='',details=false) {
     if(j.description) lines.push('',j.description.slice(0,650)+(j.description.length>650?'…':''));
     lines.push('','Mark applied records your application here. It does not send a résumé.');
   }
-  if(!details||!jobActions(j).inline_keyboard[0][0].url) lines.push('',j.applyUrl||j.url);
-  return lines.join('\n').slice(0,3900);
+  const link=j.active!==false&&(!details||!linkFor(j))&&linkFor(j,3700);
+  const suffix=link?'\n\n'+link:'';
+  return lines.join('\n').slice(0,3900-suffix.length)+suffix;
 }

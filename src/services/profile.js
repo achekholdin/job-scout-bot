@@ -1,4 +1,4 @@
-const fields=['profession','experience','level','location','regions','mode','minimum','desired','languages','skills','required','avoid','authorization','visa','relocation','timezone','availability','contract','years'];
+const fields=['profession','experience','country','level','location','regions','mode','minimum','desired','languages','skills','required','avoid','authorization','visa','relocation','timezone','availability','contract','years'];
 const lists=['skills','required','avoid','languages','regions','mode','level','contract'];
 export function editCareer(profile,args){
   if(args==='clear confirm') return {};
@@ -7,6 +7,10 @@ export function editCareer(profile,args){
   if(!fields.includes(field)||!value||value.length>160) throw Error('Use /career FIELD VALUE (up to 160 characters), or - to clear a field.');
   const result={...profile};
   if(value==='-') delete result[field];
+  else if(field==='country'){
+    if(!/^[A-Z]{2}$/.test(value)||value==='ZZ'||!new Intl.DisplayNames('en',{type:'region',fallback:'none'}).of(value)) throw Error('Use /career country BG');
+    result.country=value;
+  }
   else if(lists.includes(field)){
     const terms=[...new Set(value.split(',').map(s=>s.trim()).filter(Boolean))];
     if(!terms.length||terms.length>20) throw Error('Enter 1–20 comma-separated values.');

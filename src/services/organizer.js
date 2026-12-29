@@ -1,3 +1,4 @@
+import {pay,countries} from './listing.js';
 import {score} from './score.js';
 const key=(text,callback_data)=>({text,callback_data});
 export function organize(ui,args){
@@ -18,7 +19,7 @@ export function organize(ui,args){
     store.patch({comparison:ids});
     text=ids.map(x=>store.getJob(x)).filter(Boolean).map(j=>[
       j.title,j.company,score(j,career).label,j.location,j.mode,j.employmentType,
-      j.salary?.max?[j.salary.max,j.salary.currency,j.salary.period,j.salary.kind].join(' '):'Salary unknown'
+      countries(j),pay(j.salary)||'Salary unknown'
     ].filter(Boolean).join('\n')).join('\n\n')||'Comparison cleared.';
     rows.push([key('Return to job','job show '+id)]);
     for(const x of ids) rows.push([key('Remove '+store.getJob(x)?.title,'folder compare '+x)]);

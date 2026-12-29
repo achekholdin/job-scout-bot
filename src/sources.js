@@ -20,7 +20,7 @@ export function parseAshby(data, source) {
     const salaries = (post?.compensation?.summaryComponents || []).filter(component => component.compensationType === 'Salary');
     const [base] = salaries;
     const period = {'1 YEAR':'year','1 MONTH':'month','1 HOUR':'hour'}[base?.interval];
-    const salary = salaries.length === 1 && period && base.currencyCode && Number.isFinite(base.maxValue)
+    const salary = salaries.length === 1 && period && base.currencyCode && (Number.isFinite(base.maxValue)||Number.isFinite(base.minValue))
       ? {min:base.minValue,max:base.maxValue,currency:base.currencyCode,period,kind:'unknown'} : null;
     return safeJob({
       title:post?.title,url:post?.jobUrl,applyUrl:post?.applyUrl,company:source.board,
@@ -42,6 +42,10 @@ function walkLD(value, out) {
     if(value.item) walkLD(value.item,out);
   }
 }
+function amount(value){
+  if(typeof value!=='number'&&typeof value!=='string') return;
+  if(String(value).trim()&&Number.isFinite(+value)&&+value>=0) return +value;
+}
 export function parseHtml(html, source) {
   const $=cheerio.load(html), ld=[];
   $('script[type="application/ld+json"]').each((_,e)=>{try{walkLD(JSON.parse($(e).text()),ld);}catch{}});
@@ -52,7 +56,7 @@ export function parseHtml(html, source) {
     const sal=j.baseSalary, value=sal?.value;
     const remoteCountries=[j.applicantLocationRequirements].flat().filter(requirement=>requirement?.['@type']==='Country').map(requirement=>requirement.name).filter(Boolean);
     let url; try {url=new URL(j.url||source.url,source.url).href;} catch {return null;}
-    return safeJob({title:j.title,url,company:j.hiringOrganization?.name,description:plain(j.description),location:loc,countries,remoteCountries,publishedAt:j.datePosted,mode:j.jobLocationType==='TELECOMMUTE'?'remote':'',salary:sal&&value?{max:Number(value.maxValue??value.value??value.minValue),currency:sal.currency,period:({MONTH:'month',YEAR:'year',HOUR:'hour'})[value.unitText],kind:'unknown'}:null});
+    return safeJob({title:j.title,url,company:j.hiringOrganization?.name,description:plain(j.description),location:loc,countries,remoteCountries,publishedAt:j.datePosted,mode:j.jobLocationType==='TELECOMMUTE'?'remote':'',salary:sal&&value?{min:amount(value.minValue??value.value),max:amount(value.maxValue??value.value),currency:sal.currency,period:({MONTH:'month',YEAR:'year',HOUR:'hour'})[value.unitText],kind:'unknown'}:null});
   }).filter(Boolean);
   if(!jobs.length) {
     const selector=source.type==='devbg'?'a[href*="/company/jobads/"]':source.selector;
