@@ -4,8 +4,10 @@ export const defaults = {
   paused: false, timezone: 'Europe/Sofia', quiet: '22:00-08:00',
   ai: false, profile: '', nextDelivery: 0
 };
+export const qaTitles=['QA','AQA','Quality Assurance','Software Tester','Manual Tester','Automation Tester',
+  'Test Automation Engineer','Software Developer in Test','Software Engineer in Test','SDET','тестировщик'];
 export const defaultSearch = {
-  name: 'QA', keywords: ['QA Engineer', 'Manual QA', 'Quality Assurance', 'QA Tester', 'Senior QA'],
+  name: 'QA', keywords: qaTitles,
   exclude: [], locations: [], levels: [], mode: 'any', scope: 'title',
   salaryMin: 0, salaryCurrency: 'EUR', salaryPeriod: 'month', salaryKind: 'net',
   unknown: 'allow', enabled: true
@@ -96,7 +98,7 @@ export function mobilitySupport(description) {
   return {relocation,visa};
 }
 
-export const qaTitles=['QA','Quality Assurance','Software Tester','Test Automation Engineer','SDET'];
+
 
 export function evaluate(job, s) {
   const reasons=[], missing=[];
@@ -113,6 +115,9 @@ export function evaluate(job, s) {
   for(const rule of s.rules||[]){
     const hit=rule.words.some(t=>(s.synonyms?expand(t):[t]).some(word=>contains(fullText(),word)));
     if(hit===rule.negative) return rejected;
+  }
+  if (s.role==='qa'||(s.keywords.length===qaTitles.length&&s.keywords.every((term,i)=>term===qaTitles[i]))) {
+    if (any(title,['Audiobook QA','Electrical Engineering QA','Food Safety','Manufacturing QA'])) return rejected;
   }
   if (s.role==='qa') {
     const role = qaTitles.find(term=>contains(title,term));

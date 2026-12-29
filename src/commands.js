@@ -2,7 +2,7 @@ import { Replies, confirmReply, sendReply } from './services/replies.js';
 import { duration, metricsReport } from './services/metrics.js';
 import { dialogAction, dialogKeyboard } from './services/dialogs.js';
 import { resolveUser, permitted, manageAccess } from './services/access.js';
-import { defaultSearch, list, evaluate, matches } from './core.js';
+import { defaultSearch, qaTitles, list, evaluate, matches } from './core.js';
 import { boards, boardFromUrl, validBoard, careerSite, sameSource } from './boards.js';
 import build from '../package.json' with { type: 'json' };
 import { checkUrl } from './net.js';
@@ -440,7 +440,7 @@ class Conversation {
     if(step==='keywords'&&action==='qa') {
       search.role='qa';search.keywords=[];
       draft.step=draft.guided?'skills':'regions';
-      return this.showDraft('QA, Quality Assurance, Software Tester, Test Automation Engineer and SDET are matched in job titles.');
+      return this.showDraft('QA, AQA, SDET and software testing titles are matched.');
     }
     if(step==='regions'&&action==='next') {
       const worldwide=!search.regions.length||search.regions.includes('worldwide');
@@ -518,6 +518,8 @@ class Conversation {
       [edit('Role and skills','profession'),edit('Location and setup','place')],
       [edit('Minimum salary','pay'),edit('More filters','advanced')],
       [edit('Name','name'),edit(search.enabled?'Disable search':'Enable search','enabled '+(search.enabled?'off':'on'))],
+      ...(search.keywords.join('|')==='QA Engineer|Manual QA|Quality Assurance|QA Tester|Senior QA'?
+        [[edit(words(this.store.config().language,'Try expanded QA in a copy','Расширить QA в копии','Разшири QA в копие'),'qaCopy')]]:[]),
       [edit('Duplicate search','copy')],
       [button('Delete search',`remove ${search.id}`)],
       [button('All searches','filters'),button('Main menu','menu')]
@@ -562,10 +564,11 @@ class Conversation {
     const search=this.store.get('searches',id);
     if(!search) return this.showFilters();
     if(!field) return this.showFilter(search);
-    if(field==='copy'&&cb) {
+    if((field==='copy'||field==='qaCopy')&&cb) {
       if(this.store.all('searches').length>=20) throw Error('Limit: 20 searches');
       const {id:original,...settings}=search;
       const copy={...settings,name:settings.name.slice(0,73)+' (copy)',enabled:false};
+      if(field==='qaCopy') copy.keywords=qaTitles;
       const next=this.store.add('searches',copy);
       return this.showFilter({...copy,id:next},'Copy created. Enable it when ready.\n\n');
     }

@@ -447,3 +447,13 @@ test('pronouns do not block worldwide roles and explicit country limits apply wi
   assert.equal(score(job(1,{mode:'remote',description:'Remote worldwide. Contact us only by email.'}),profile).blocked,false);
   assert.equal(score(job(2,{mode:'unknown',remoteCountries:['DE']}),profile).blocked,true);
 });
+
+test('starter and QA profession recognise automation and avoid adjacent industries',()=>{
+ for(const search of [defaultSearch,{...defaultSearch,role:'qa',keywords:[]}]){
+   for(const title of ['QA Manual','QA Automation Engineer','Mobile SDET','AQA Lead','Software Developer in Test'])
+     assert.ok(matches(job(1,{title}),search),title);
+   for(const title of ['Audiobook QA Specialist','Electrical Engineering QA Reviewer','Accountant'])
+     assert.ok(!matches(job(1,{title}),search),title);
+ }
+ assert.equal(matches(job(1,{title:'Mobile SDET'}),{...defaultSearch,keywords:['Manual QA']}),false);
+});
