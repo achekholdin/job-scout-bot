@@ -27,8 +27,9 @@ export function card(ui,job,page,action,notice,searchId){
   const employer=[job.company,job.location,mode(job,lang)].filter(Boolean).join(' · ');
   const country=[proof.access,(!proof.access||job.remoteCountries?.length)&&countries(job,lang)].filter(Boolean).join('\n');
   const salary=pay(job.salary,lang)||say('Salary not listed','Зарплата не указана','Заплата не е посочена');
-  const source=[job.source,job.lastSeenAt&&say('Last seen ','Проверено ','Проверено ')+when(job.lastSeenAt,config)].filter(Boolean).join(' · ');
-  const heading=lines([title,employer,country,salary]);
+  const source=[job.credit,job.source,job.lastSeenAt&&say('Last seen ','Проверено ','Проверено ')+when(job.lastSeenAt,config)].filter(Boolean).join(' · ');
+  const zones=job.timezoneRestrictions?.length?'UTC · '+job.timezoneRestrictions.join(', '):'';
+  const heading=lines([title,employer,country,zones,salary]);
   const index=page?.ids.indexOf(id);
   const move=(label,step)=>key(label,'job show '+page.ids[index+step]);
   const more=button(say('More','Ещё','Още'),'more');
@@ -95,7 +96,7 @@ export function card(ui,job,page,action,notice,searchId){
   const missing=config.career?.skills?.filter(s=>!proof.found.includes(s)).slice(0,3);
   const text=lines([title,!open&&'🔴 '+state(job,lang),
     [job.company,job.location,prefs.mode!==false&&mode(job,lang)].filter(Boolean).join(' · '),
-    country,prefs.pay!==false&&salary,
+    country,zones,prefs.pay!==false&&salary,
     review?.kind==='incomplete'&&clip(reasonText(review.reasons,lang),200),
     open&&prefs.score!==false&&fitLabel(fit,lang),
     !compact&&[job.level,job.employmentType].filter(Boolean).join(' · '),
@@ -103,7 +104,7 @@ export function card(ui,job,page,action,notice,searchId){
     !compact&&prefs.skills!==false&&missing?.length>0&&say('Not mentioned · ','Не указаны · ','Не са посочени · ')+missing.join(' · '),
     !compact&&clip(blocks[0]?.body||job.description,limit),
     detailed&&clip(changes(job.changes,lang),350),
-    [open&&state(job,lang),prefs.source!==false&&source].filter(Boolean).join(' · '),
+    [open&&state(job,lang),(job.credit||prefs.source!==false)&&source].filter(Boolean).join(' · '),
     prefs.date!==false&&when(job.publishedAt,config)&&tr(lang,'Published')+' · '+when(job.publishedAt,config),
     [saved&&'★',applied&&'📨',hidden&&tr(lang,'Hidden'),page&&((index+1)+' / '+page.ids.length)].filter(Boolean).join(' · '),
     tr(lang,notice),action==='applied'&&tr(lang,'Mark applied records your application here. It does not send a résumé.')]);

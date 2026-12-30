@@ -111,7 +111,7 @@ export function results(ui,args){
     const company=[clip(j.company,34),!compact&&clip(j.location,30),prefs.mode!==false&&mode(j,lang)].filter(Boolean).join(' · ');
     const eligibility=[accessLabel(j,config.career?.country||search?.remoteFrom,lang),
       j.remoteCountries?.length&&clip(countries(j,lang),85)].filter(Boolean).join(' · ');
-    const details=[company,eligibility,offer].filter(Boolean).join(compact?' · ':'\n');
+    const details=[j.credit,company,eligibility,offer].filter(Boolean).join(compact?' · ':'\n');
     items.push(number+'. '+badges+clip(j.title,compact?55:90)+'\n'+clip(details,size>5?230:compact?185:380));
     buttons.push(key(String(number),'job show '+id));
   }

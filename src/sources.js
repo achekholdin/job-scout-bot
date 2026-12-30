@@ -1,3 +1,4 @@
+import {rssJob,himalayas,teamtailor} from './services/europe-feeds.js';
 import * as cheerio from 'cheerio';
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
@@ -155,7 +156,11 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
   }
   let jobs=[], complete=false, cursor;
   let warning='';
-  if(source.type==='career') {
+  if(source.type==='himalayas'){
+    ({jobs,cursor}=await himalayas(source,load,plain));
+  } else if(source.type==='rss'&&source.feed==='teamtailor'){
+    ({jobs,complete,warning}=await teamtailor(source,loadHtml,plain));
+  } else if(source.type==='career') {
     const hosts=new Set([new URL(source.url).hostname]);
     ({jobs,complete,warning,cursor}=await collectCareerPage(source,searches,url=>loadHtml(url,hosts,source.maxBytes),parseHtml));
   } else if(['rss','personio','breezy','bamboohr'].includes(source.type)) {
@@ -166,10 +171,11 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
       const rss=source.type==='rss';
       if(!$(rss?'rss > channel':'workzag-jobs').length) throw Error('Unexpected format XML jobs');
       jobs=$(rss?'channel > item':'workzag-jobs > position').toArray().map(el=>{
+        if(rss) return rssJob($,el,source,plain);
         const field=key=>$(el).children(key).first().text().trim();
-        return normalizeJob({title:field(rss?'title':'name'),url:rss?field('link'):new URL('/job/'+field('id'),url).href,
-          description:plain(rss?field('description'):$(el).find('jobDescription value').text()),
-          company:source.name,location:field(rss?'tt\\:location':'office'),publishedAt:field('pubDate')});
+        return normalizeJob({title:field('name'),url:new URL('/job/'+field('id'),url).href,
+          description:plain($(el).find('jobDescription value').text()),
+          company:source.name,location:field('office'),publishedAt:field('pubDate')});
       });
       complete=!rss;
     } else {

@@ -1,3 +1,4 @@
+import {europeSource} from './services/europe-feeds.js';
 import { Replies, confirmReply, sendReply } from './services/replies.js';
 import { duration, metricsReport } from './services/metrics.js';
 import { dialogAction, dialogKeyboard } from './services/dialogs.js';
@@ -79,6 +80,9 @@ export const help=`${memberHelp}
 /source pages ID 3 — Adzuna pages per scan (1–5)
 /coverage — weekly source stats
 /source adzuna gb QA Engineer
+/source himalayas BG QA
+/source dou
+/source teamtailor utorg
 /source html Name | https://host/path | a.job-link
 /source enable ID / disable ID / remove ID
 /interval 60 — scan interval in minutes (30–1440)
@@ -798,7 +802,7 @@ class Conversation {
       else if(cmd==='sources') out=sourcePage(this.store,args,cmd,s=>{
         const url=careerSite(s);
         return `${s.id}. ${s.name} (${s.type}) — ${s.enabled?'on':'off'}${s.private?' · private':''}${s.boardScope?' · '+s.boardScope:''}${url?'\n'+url.slice(0,200):''}`;
-      })+'\n\nAdd: /source email, /source greenhouse board_token, /source lever company_slug, /source ashby company_slug, /source adzuna gb QA Engineer\nDEV.BG: /source enable 1\nHTML: /help';
+      })+'\n\nAdd: /source email, /source greenhouse board_token, /source lever company_slug, /source ashby company_slug, /source adzuna gb QA Engineer\n/source dou · /source teamtailor utorg · /source himalayas BG QA\nDEV.BG: /source enable 1\nHTML: /help';
       else if(cmd==='source') {
         let [type,arg,region,...rest]=args.split(/\s+/);
         const byUrl=/^https:\/\//i.test(args);
@@ -816,6 +820,7 @@ class Conversation {
           let s={type,enabled:true,failures:0,nextTry:0};
           if(type==='devbg'||type==='email') {if(arg)throw Error('This command takes no arguments');if(this.store.all('sources').some(x=>x.type===type))throw Error('Source already exists. Enable with /source enable ID');s.name=type==='email'?'Email alerts':'DEV.BG QA';}
           else if(Object.hasOwn(boards,type)) {if(!validBoard(arg)||rest.length||region&&!(type==='lever'&&region==='eu'))throw Error('Expected board token / company slug, optional eu for Lever');Object.assign(s,{board:arg,region:region||'global',name:`${type}: ${arg}`});}
+          else if(['dou','teamtailor','himalayas'].includes(type)) Object.assign(s,europeSource(type,[arg,region,...rest].filter(Boolean)));
           else if(type==='pages') {
             const source=this.store.get('sources',arg),pages=Number(region);
             if(source?.type!=='adzuna'||rest.length||!Number.isInteger(pages)||pages<1||pages>5) throw Error('/source pages ID 1–5 for Adzuna');
@@ -828,7 +833,7 @@ class Conversation {
             Object.assign(s,{market:arg,query,name:`Adzuna ${arg.toUpperCase()}: ${query}`});
           }
           else if(type==='html') {const [name,url,selector,...extra]=args.slice(4).split('|').map(x=>x.trim());if(extra.length||!name||!url||!selector||selector.length>200)throw Error('Format: /source html Name | https://host/path | a.job-link');checkUrl(url);Object.assign(s,{name,url,selector});}
-          else throw Error('Types: devbg, email, greenhouse, lever, ashby, smartrecruiters, adzuna, html');
+          else throw Error('Types: devbg, email, greenhouse, lever, ashby, smartrecruiters, adzuna, dou, teamtailor, himalayas, html');
           if(this.store.all('sources').filter(source=>!source.catalog).length>=100)throw Error('Limit: 100 custom sources');
           if(this.store.all('sources').some(x=>sameSource(x,s)))throw Error('Source already added');
           if(byUrl && !validation) return {board:s};

@@ -40,7 +40,7 @@ export class Delivery {
   }
 
   matching(user, job) {
-    if (job.active === false || ['hidden','applied'].includes(job.action)) return [];
+    if (job.active === false || job.expiresAt<=Date.now() || ['hidden','applied'].includes(job.action)) return [];
     if (job.company && user.blockedCompanies().has(norm(job.company))) return [];
     const config=user.config();
     if(!fits(score(job,config.career),config.rank?.alert)) return [];
@@ -133,7 +133,7 @@ export class Delivery {
       for (const job of pending) {
         const hits = this.matching(user,job);
         if (!hits.length) { user.suppress(job.id); continue; }
-        const label = job.source?.startsWith('Adzuna ') ? ' · Adzuna' : '';
+        const label = job.credit?' · '+job.credit:job.source?.startsWith('Adzuna ') ? ' · Adzuna' : '';
         const names = hits.map(s=>s.name).join(', ').slice(0,160);
         const link=linkFor(job,160)||words(config.language,'See card','См. карточку','Виж обявата');
         const fit=score(job,config.career);

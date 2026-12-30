@@ -27,7 +27,7 @@ export function sourceKey(source) {
   if(board) key.push(Object.hasOwn(boards,type) ? board.toLowerCase() : board,region||'global');
   else if(url) {
     key.push(URL.canParse(url) ? new URL(url).href : url,selector);
-  } else if(type==='adzuna') key.push(market,query);
+  } else if(type==='adzuna'||type==='himalayas') key.push(market,query);
   else if(!['email','devbg'].includes(type)) return null;
   return JSON.stringify(key);
 }
@@ -48,5 +48,5 @@ export function sourceHost(source) {
   if(source.type==='gem') return 'api.gem.com';
   const board=boards[source.type];
   if(board) return source.region==='eu'&&board.euHost||board.host;
-  return ({devbg:'dev.bg',adzuna:'api.adzuna.com',email:'imap'})[source.type]||source.type;
+  return ({himalayas:'himalayas.app',devbg:'dev.bg',adzuna:'api.adzuna.com',email:'imap'})[source.type]||source.type;
 }

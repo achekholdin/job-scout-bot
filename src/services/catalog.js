@@ -49,11 +49,14 @@ function hasValue(value) {
 }
 
 export function mergePublications(publications, enabled) {
-  const candidates = publications.map(row => row.job);
+  const candidates = publications.map(row => row.job).filter(j=>!j.expiresAt||j.expiresAt>Date.now());
+  if(!candidates.length) return {...publications[0].job,active:false};
   candidates.sort((a, b) => Number(enabled.has(b.sourceId)) - Number(enabled.has(a.sourceId))
     || (b.description || '').length - (a.description || '').length);
   // Publications arrive newest first, independently of field preference.
   const job = {...candidates[0], active: true, lastSeenAt: publications[0].lastSeen};
+  const credited=candidates.find(j=>j.credit);
+  if(credited) Object.assign(job,{credit:credited.credit,applyUrl:credited.applyUrl});
   for (const field of mergedFields) {
     if (hasValue(job[field])) continue;
     const other = candidates.find(candidate => hasValue(candidate[field]));

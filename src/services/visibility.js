@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 // Only known public adapters can contribute to the shared catalog.
 const publicTypes = new Set([
-  'devbg', 'greenhouse', 'lever', 'ashby', 'smartrecruiters', 'workday',
+  'devbg', 'himalayas', 'greenhouse', 'lever', 'ashby', 'smartrecruiters', 'workday',
   'career', 'recruitee', 'gem', 'workable', 'breezy', 'personio', 'rss',
   'bamboohr', 'naver', 'sea', 'successfactors', 'zerodha',
 ]);

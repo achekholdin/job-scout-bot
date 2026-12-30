@@ -89,6 +89,7 @@ export function jobMessage(j,hits,ai='',details=false,lang='en') {
   if(j.mode?.trim()&&j.mode!=='unknown') lines.push('Format: '+mode(j,lang));
   if(countries(j,lang)) lines.push(countries(j,lang));
   if(salary) lines.push(`Salary: ${salary}`);
+  if(j.credit) lines.push(j.credit);
   if(j.source) lines.push(`Source: ${j.source}`);
   if(hits.length) lines.push(`Searches: ${hits.join(', ')}`);
   if(j.email) lines.push('From an email alert. Description and other fields may be missing.');

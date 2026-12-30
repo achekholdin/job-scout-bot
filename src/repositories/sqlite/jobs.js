@@ -1,7 +1,9 @@
 import { scopedId } from '../../services/visibility.js';
 
 function readData(row) {
-  return row && JSON.parse(row.data);
+  const job=row&&JSON.parse(row.data);
+  if(job?.expiresAt&&job.expiresAt<=Date.now()) job.active=false;
+  return job;
 }
 
 export function createJobRepository(db, userId) {
