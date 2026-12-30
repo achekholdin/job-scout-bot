@@ -51,7 +51,8 @@ export async function himalayas(source,read,plain){
       const restrictions=Array.isArray(j.locationRestrictions)?j.locationRestrictions.filter(v=>typeof v==='string'&&v):[];
       const timezones=Array.isArray(j.timezoneRestrictions)?j.timezoneRestrictions:[];
       const job=normalizeJob({title:j.title,url:j.guid,applyUrl:j.applicationLink,company:j.companyName,
-        mode:'remote',remoteCountries:restrictions,location:restrictions.join('; ')||'Worldwide',
+        mode:'remote',remoteCountries:restrictions,worldwide:Array.isArray(j.locationRestrictions)&&!j.locationRestrictions.length,
+        location:restrictions.join('; ')||(Array.isArray(j.locationRestrictions)?'Worldwide':''),
         description:plain(j.description||j.excerpt),publishedAt:new Date(j.pubDate*1000).toISOString(),
         employmentType:j.employmentType,expiresAt,credit:'https://himalayas.app',
         timezoneRestrictions:timezones.length<25?timezones:[],

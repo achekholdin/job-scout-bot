@@ -457,3 +457,23 @@ test('starter and QA profession recognise automation and avoid adjacent industri
  }
  assert.equal(matches(job(1,{title:'Mobile SDET'}),{...defaultSearch,keywords:['Manual QA']}),false);
 });
+
+test('QA title regression matrix covers 70 relevant and 30 unrelated synthetic titles',()=>{
+  const testing=['QA Manual','Automation QA Engineer','QA Automation Engineer','Mobile SDET','AQA Lead',
+    'Software Developer in Test','Quality Assurance Analyst','Manual Tester','Software Test Engineer',
+    'Software Development Engineer in Test','Automation Tester','Software Tester','Software Engineer in Test','Test Automation Engineer'];
+  const unrelated=['Accountant','Audiobook QA Specialist','Electrical Engineering QA Reviewer','Manufacturing QA Specialist',
+    'Java Developer','QACloud Developer','Customer Support Manager','Software Engineer','Manual Writer','Test Technician'];
+  for(const name of testing) for(const prefix of ['Junior','Middle','Senior','Lead','Remote'])
+    assert.ok(matches(job(1,{title:prefix+' '+name}),defaultSearch),name);
+  for(const name of unrelated) for(const prefix of ['Junior','Senior','Remote'])
+    assert.equal(matches(job(1,{title:prefix+' '+name}),defaultSearch),false,name);
+});
+
+test('incremental imports keep different listings that reuse a single apply form',t=>{
+ const db=setup();t.after(()=>db.close());
+ const source=db.get('sources',1),applyUrl='https://example.org/careers';
+ for(const id of [1,2]) db.ingest([job(id,{applyUrl,title:'QA Engineer '+id})],source,[]);
+ assert.equal(db.catalog(defaultSearch).jobs.length,2);
+ assert.ok(matches(job(3,{title:'Data Quality Analyst / Data Tester'}),defaultSearch));
+});

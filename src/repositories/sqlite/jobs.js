@@ -37,11 +37,17 @@ export function createJobRepository(db, userId) {
   return {
     count: () => db.prepare('SELECT count(*) n FROM jobs WHERE owner_id IS NULL OR owner_id=?').get(userId).n,
     get,
-    resolveLinks(rawId, rawApplyId, isPrivate) {
+    resolveLinks(rawId, rawApplyId, isPrivate,sourceId,item) {
       const owner = isPrivate ? userId : null;
       const jobId = scopedId(rawId, owner);
       const applyId = rawApplyId && scopedId(rawApplyId, owner);
-      const id = findLink.get(jobId)?.job_id || (applyId && findLink.get(applyId)?.job_id) || jobId;
+      const existing=findLink.get(jobId)?.job_id;
+      const alias=applyId&&findLink.get(applyId)?.job_id;
+      // A different listing on the same board may reuse an application form
+      // even across incremental imports. Preserve true aliases of the same role.
+      const prior=!existing&&alias&&sourceId&&readData(publication.get(alias,owner,sourceId));
+      const reused=prior&&(prior.title!==item.title||prior.company!==item.company||prior.location!==item.location);
+      const id=existing||(!reused&&alias)||jobId;
       if (ownerFor(id) !== owner) throw Error('Job link visibility mismatch');
       addLink.run(jobId, id);
       if (applyId) addLink.run(applyId, id);

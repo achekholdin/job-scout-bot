@@ -4,8 +4,8 @@ export const defaults = {
   paused: false, timezone: 'Europe/Sofia', quiet: '22:00-08:00',
   ai: false, profile: '', nextDelivery: 0
 };
-export const qaTitles=['QA','AQA','Quality Assurance','Software Tester','Manual Tester','Automation Tester',
-  'Test Automation Engineer','Software Developer in Test','Software Engineer in Test','SDET','тестировщик'];
+export const qaTitles=['QA','AQA','Quality Assurance','Software Tester','Manual Tester','Automation Tester','Data Tester',
+  'Test Automation Engineer','Software Development Engineer in Test','Software Test Engineer','Software Developer in Test','Software Engineer in Test','SDET','тестировщик'];
 export const defaultSearch = {
   name: 'QA', keywords: qaTitles,
   exclude: [], locations: [], levels: [], mode: 'any', scope: 'title',
@@ -88,6 +88,7 @@ export function remoteEligibility(job, country) {
   }
   const text=[job.title,job.location,job.description].filter(Boolean).join('\n');
   const decisions=[];
+  if(job.worldwide===true) decisions.push(true);
   if (/\bUS[ -]+[Oo][Nn][Ll][Yy]\b/.test(text)||/\b(?:USA|United States)[ -]+only\b/i.test(text)) decisions.push(country==='US');
   if (/\b(?:UK|United Kingdom)[ -]+only\b/i.test(text)) decisions.push(country==='GB');
   if (/\bEEA[ -]+only\b/i.test(text)) decisions.push(eeaCodes.includes(country));

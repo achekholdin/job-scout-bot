@@ -66,8 +66,11 @@ class UserStore {
   updateApplication(id,changes) {
     const repos=this.#scope;
     return repos.transaction(()=>{
-      if(changes.stage&&this.config().autoFollow&&['interview','technical','final'].includes(changes.stage))
-        changes={due:Date.now()+3*86400000,...changes};
+      if(changes.stage&&!Object.hasOwn(changes,'due')&&this.config().autoFollow&&['interview','technical','final'].includes(changes.stage)){
+        const old=repos.activity.application(id);
+        if(old&&old.stage!==changes.stage&&(!old.due||old.autoDue||old.reminder!=='pending'))
+          changes={...changes,due:Date.now()+3*86400000,autoDue:true};
+      }
       repos.activity.update(id,changes);
     });
   }
@@ -96,7 +99,7 @@ class UserStore {
     if(state!=='applied'||!this.config().autoFollow||this.application(id)) return r.jobs.setAction(id,state);
     return r.transaction(()=>{
       if(!r.jobs.setAction(id,state)) return false;
-      if(r.activity.application(id).stage==='sent') r.activity.update(id,{due:Date.now()+7*86400000});
+      if(r.activity.application(id).stage==='sent') r.activity.update(id,{due:Date.now()+7*86400000,autoDue:true});
       return true;
     });
   }

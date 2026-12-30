@@ -26,6 +26,12 @@ export function quick(ui,view,search,action,value){
   const say=(...v)=>words(lang,...v);
   const draft=view.draftFilters??={...view.filters};
   const key=(text,cmd)=>({text,callback_data:'results '+cmd});
+  if(action==='amount'){
+    const prompt=ui.replies.send(say('Reply with the minimum salary','Ответьте суммой минимальной зарплаты','Въведете минимална заплата')+
+      ' · '+search.salaryCurrency+' · /cancel',{force_reply:true,input_field_placeholder:'3500'});
+    ui.session.save({browse:view,filterInput:{id:search.id,field:'quickSalary',messageId:prompt.message_id}});
+    return;
+  }
   const options={mode:['remote','hybrid','onsite'],sort:['score','recent','published','company','salary','skills'],min:[70,80,90],pay:[2500,3000,4000]};
   if(action==='reset') view.draftFilters={};
   if(Object.hasOwn(options,action)){
@@ -57,7 +63,7 @@ export function quick(ui,view,search,action,value){
   }
   const total=action==='count'?ui.store.catalog(temporary(search,draft),1,Number.MAX_SAFE_INTEGER,view.query,
     view.route==='incomplete'?'incomplete':'match',view.route,true,draft.min?{min:draft.min}:{}).jobs.length:null;
-  const rows=[choices('mode'),choices('pay'),[key((view.draftFilters.publishedPay?'✓ ':'')+say('Salary listed','С зарплатой','Със заплата'),'publishedPay')],
+  const rows=[choices('mode'),choices('pay'),[key((view.draftFilters.publishedPay?'✓ ':'')+say('Salary listed','С зарплатой','Със заплата'),'publishedPay'),key(say('Custom amount','Своя сумма','Друга сума'),'amount')],
     [key(tr(lang,'Ranking'),'advanced'),key(say('Count matches','Сколько вакансий','Брой обяви'),'count')],
     [apply,key(say('Reset','Сбросить','Нулирай'),'reset')],
     [key(say('Save search fields as copy','Сохранить поля поиска в копию','Запази филтрите в копие'),'savecopy')],

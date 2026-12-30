@@ -236,3 +236,24 @@ test('expiry while awaiting Telegram stops the final write', async t => {
   assert.match(user.last.text,/Draft expired/);
   assert.equal(file.store.all('searches').length,1);
 });
+
+test('large snapshots survive restart, are scoped to a chat and expire with its controls',async t=>{
+  const file=database(t);
+  const {normalizeJob}=await import('../src/core.js');
+  const jobs=Array.from({length:110},(_,i)=>normalizeJob({title:'QA Engineer '+i,url:'https://example.org/jobs/'+i}));
+  file.store.ingest(jobs,file.store.get('sources',1),[]);
+  const c=chat(file.store);
+  await c.send('/find');
+  const raw=file.db.prepare('SELECT data FROM dialog_sessions WHERE user_id=?').get('42').data;
+  assert.ok(!JSON.parse(raw).browse.ids);
+  const repo=createSessionRepository(file.db,'42');
+  repo.save('other',JSON.parse(raw),Date.now()+dialogLifetime);
+  assert.equal(repo.load('other'),null);
+  c.restart(file.restart());
+  await c.click(c.button('Next page'));
+  assert.match(c.last.text,/page 2/);
+  const later=Date.now()+dialogLifetime+1;
+  t.mock.method(Date,'now',()=>later);
+  assert.equal(repo.load('42'),null);
+  assert.equal(file.db.prepare('SELECT count(*) n FROM browse_results').get().n,0);
+});

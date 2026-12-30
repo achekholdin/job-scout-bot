@@ -22,6 +22,9 @@ export function createActivity(db) {
           WHERE user_id=OLD.user_id AND job_id=OLD.job_id;
       END;
   `);
+  // Legacy reminders have no provenance. Preserve them like manual selections.
+  if(!db.prepare('PRAGMA table_info(application_details)').all().some(c=>c.name==='auto_due'))
+    db.exec('ALTER TABLE application_details ADD COLUMN auto_due INTEGER NOT NULL DEFAULT 0');
   db.exec(`CREATE TABLE IF NOT EXISTS career_events(
     user_id TEXT REFERENCES users(user_id) ON DELETE CASCADE,
     job_id TEXT REFERENCES jobs(id) ON DELETE CASCADE, action TEXT, at INTEGER);
@@ -44,12 +47,12 @@ export function createActivity(db) {
     WHERE m.user_id=? AND (j.owner_id IS NULL OR j.owner_id=m.user_id)`;
   const applied=marks+" AND m.state='applied'";
   const stage="coalesce(a.stage,'sent')";
-  const one=db.prepare(`SELECT m.updated AS appliedAt,${stage} AS stage,a.note,a.contact,a.history,a.due,a.reminder
+  const one=db.prepare(`SELECT m.updated AS appliedAt,${stage} AS stage,a.note,a.contact,a.history,a.due,a.reminder,a.auto_due AS autoDue
     ${applied} AND m.job_id=?`);
-  const save=db.prepare(`INSERT INTO application_details(user_id,job_id,stage,note,contact,history,due,reminder)
-    VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET
+  const save=db.prepare(`INSERT INTO application_details(user_id,job_id,stage,note,contact,history,due,reminder,auto_due)
+    VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET
     stage=excluded.stage,note=excluded.note,contact=excluded.contact,history=excluded.history,
-    due=excluded.due,reminder=excluded.reminder`);
+    due=excluded.due,reminder=excluded.reminder,auto_due=excluded.auto_due`);
   const due=db.prepare(`SELECT m.job_id AS id,a.due,json_extract(j.data,'$.title') AS title
     ${applied} AND a.due<=? AND a.reminder='pending' ORDER BY a.due LIMIT 1`);
   const transition=db.prepare(`UPDATE application_details SET reminder=? WHERE user_id=? AND job_id=?
@@ -64,6 +67,8 @@ export function createActivity(db) {
       const old=application(id);
       if(!old) throw Error('Mark this job as applied first.');
       const next={...old,...changes};
+      if(Object.hasOwn(changes,'due')) next.autoDue=Number(Boolean(changes.autoDue&&changes.due));
+      else if(next.stage!==old.stage&&old.autoDue) next.due=null;
       if(changes.due && terminal.includes(next.stage)) throw Error('Reopen the application before scheduling a reminder.');
       if(next.stage!==old.stage) {
         db.prepare('INSERT INTO career_events VALUES(?,?,?,?)').run(userId,id,next.stage,Date.now());
@@ -71,7 +76,7 @@ export function createActivity(db) {
         if(terminal.includes(next.stage)){next.due=null;meeting(id,null);}
       }
       if(next.due!==old.due) next.reminder=next.due?'pending':null;
-      save.run(userId,id,next.stage,next.note||'',next.contact||'',JSON.stringify(next.history),next.due,next.reminder);
+      save.run(userId,id,next.stage,next.note||'',next.contact||'',JSON.stringify(next.history),next.due,next.reminder,next.due?next.autoDue||0:0);
     }
     function meeting(id,event){
       const app=application(id);

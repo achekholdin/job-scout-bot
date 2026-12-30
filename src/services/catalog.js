@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 // These fields determine evaluate()'s match status. An unchanged active job
 // cannot be a new match, even if a different publication supplied its fields.
-const matchingFields = ['company','title','description','mode','location','level','salary','countries','remoteCountries'];
+const matchingFields = ['company','title','description','mode','location','level','salary','countries','remoteCountries','worldwide'];
 function mayHaveNewMatches(job, previous) {
   return !previous || previous.active === false ||
     matchingFields.some(field=>!isDeepStrictEqual(job[field],previous[field]));
@@ -26,7 +26,7 @@ function savePublications(jobs, items, source, seenAt) {
   for (const item of items) {
     if (item.email && !source.private) throw Error('Email requires a private source');
     const link=item.applyUrl&&idFor(item.applyUrl);
-    const id = jobs.resolveLinks(item.id, link&&applications.get(link)===item.id?link:null, source.private);
+    const id = jobs.resolveLinks(item.id, link&&applications.get(link)===item.id?link:null, source.private,source.id,item);
     if (seen.has(id)) continue;
     const job = {...item, id, sourceId: source.id};
     if (source.type === 'devbg' && !item.detailFetched) {

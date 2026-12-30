@@ -526,3 +526,50 @@ test('review ends on the last job with undo and a preview count does not mark it
   assert.ok(!x.user.marks(job.id).includes('hidden'));
   assert.match(x.last.text,/QA Tester/);
 });
+
+test('changing application stage replaces only automatic reminders',t=>{
+  const x=setup(t),job=normalizeJob({title:'QA Tester',url:'https://example.org/reminder'});
+  x.ingest([job]);x.user.patch({autoFollow:true});
+  x.user.setJobAction(job.id,'applied');
+  assert.ok(x.user.application(job.id).due);
+  x.user.updateApplication(job.id,{stage:'offer'});
+  assert.equal(x.user.application(job.id).due,null);
+  const due=Date.now()+7200000;
+  x.user.updateApplication(job.id,{due});
+  x.user.updateApplication(job.id,{stage:'technical'});
+  x.user.updateApplication(job.id,{stage:'offer'});
+  assert.equal(x.user.application(job.id).due,due);
+});
+test('empty results provide diagnostic navigation',async t=>{
+  const x=setup(t);
+  await x.send('/find');
+  await x.click('Search diagnostics');
+  assert.ok(x.last.text.includes('QA'));
+});
+test('old QA settings remain intact while trying broader criteria',async t=>{
+  const x=setup(t);
+  const s=x.user.all('searches')[0];
+  const keywords=['QA Engineer','Manual QA','Quality Assurance','QA Tester','Senior QA'];
+  x.user.put('searches',s.id,{...s,keywords});
+  await x.send('/filter '+s.id);
+  await x.click('Try expanded QA in a copy');
+  const copy=x.user.all('searches').find(v=>v.id!==s.id);
+  assert.equal(copy.enabled,false);
+  assert.ok(copy.keywords.includes('AQA'));
+  assert.deepEqual(x.user.get('searches',s.id).keywords,keywords);
+});
+
+test('custom salary accepts only a reply to this prompt and remains temporary',async t=>{
+  const x=setup(t);
+  const original=x.user.all('searches')[0];
+  x.ingest([3000,4000].map(min=>normalizeJob({title:'QA Engineer '+min,url:'https://example.org/'+min,
+    salary:{min,period:'month',currency:'EUR',kind:'net'}})));
+  await x.send('/find');await x.click('Filters');await x.click('Custom amount');
+  const prompt=x.last.id;
+  await x.send('3500',prompt+1);
+  assert.match(x.last.text,/latest prompt/);
+  await x.send('3500',prompt);await x.click('Show results');
+  assert.match(x.last.text,/QA Engineer 4000/);
+  assert.doesNotMatch(x.last.text,/QA Engineer 3000/);
+  assert.deepEqual(x.user.all('searches')[0],original);
+});

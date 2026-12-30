@@ -685,6 +685,12 @@ class Conversation {
       const value=text.trim();
       try {
         if(!value) throw Error('Enter a value.');
+        if(field==='quickSalary'&&this.session.state.browse?.searchId===search.id){
+          if(!/^[1-9]\d{0,8}$/.test(value)) throw Error(words(this.store.config().language,
+            'Enter a positive whole number.','Введите целое число больше нуля.','Въведете положително цяло число.'));
+          this.session.state.browse.draftFilters.pay=Number(value);
+          return results(this,'quickfilter');
+        }
         const suffix=this.filterInput.suffix;
         if(suffix&&!(Number(value)>0)) throw Error('Enter a positive amount.');
         setField(search,field,suffix?value+' '+suffix:value);
@@ -773,6 +779,7 @@ class Conversation {
       if(['allow','revoke','users'].includes(cmd)) out=manageAccess(this.store,cmd,args);
       else if(cmd==='help') out=['ru','bg'].includes(this.store.config().language)?localizedHelp(this.store.config().language,owner):owner?help:memberHelp;
       else if(cmd==='cancel'){
+        if(this.filterInput?.field==='quickSalary'&&this.session.state?.browse) return results(this,'quickfilter');
         if(input&&this.store.application(input.id)) return tracker(this,input.id);
         if(this.draft) {
           this.session.clear();
