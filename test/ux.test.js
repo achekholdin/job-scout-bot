@@ -503,3 +503,13 @@ test('large result sets keep order outside the dialog and honour profile restric
   await x.click('Back to results');
   assert.match(x.last.text,/page 2/);
 });
+
+test('list distinguishes discovery from publication and surfaces applied filters',async t=>{
+  const x=setup(t);
+  x.ingest([normalizeJob({title:'QA Tester',mode:'remote',url:'https://example.org/list',publishedAt:'2020-03-03'})]);
+  await x.send('/day');
+  for(const label of ['Filters','Remote','Show results']) await x.click(label);
+  assert.match(x.last.text,/Found in 24h/);
+  assert.match(x.last.text,/⚙ Remote/);
+  assert.match(x.last.text,/Published.*2020/);
+});

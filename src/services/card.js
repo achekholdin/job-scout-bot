@@ -25,7 +25,7 @@ export function card(ui,job,page,action,notice,searchId){
   };
   const title='🔎 '+job.title;
   const employer=[job.company,job.location,mode(job,lang)].filter(Boolean).join(' · ');
-  const country=[proof.access,countries(job,lang)].filter(Boolean).join('\n');
+  const country=[proof.access,(!proof.access||job.remoteCountries?.length)&&countries(job,lang)].filter(Boolean).join('\n');
   const salary=pay(job.salary,lang)||say('Salary not listed','Зарплата не указана','Заплата не е посочена');
   const source=[job.source,job.lastSeenAt&&say('Last seen ','Проверено ','Проверено ')+when(job.lastSeenAt,config)].filter(Boolean).join(' · ');
   const heading=lines([title,employer,country,salary]);
@@ -90,13 +90,15 @@ export function card(ui,job,page,action,notice,searchId){
   const compact=prefs.density==='compact'||page?.mode==='quick';
   const detailed=prefs.density==='detailed'&&!compact;
   const limit=detailed?440:145;
+  const missing=config.career?.skills?.filter(s=>!proof.found.includes(s)).slice(0,3);
   const text=lines([title,!open&&'🔴 '+state(job,lang),
     [job.company,job.location,prefs.mode!==false&&mode(job,lang)].filter(Boolean).join(' · '),
     country,prefs.pay!==false&&salary,
     review?.kind==='incomplete'&&clip(reasonText(review.reasons,lang),200),
     open&&prefs.score!==false&&fitLabel(fit,lang),
     !compact&&[job.level,job.employmentType].filter(Boolean).join(' · '),
-    prefs.skills!==false&&proof.found.slice(0,5).join(' · '),
+    prefs.skills!==false&&proof.found.length>0&&'✓ '+proof.found.slice(0,5).join(' · '),
+    !compact&&prefs.skills!==false&&missing?.length>0&&say('Not mentioned · ','Не указаны · ','Не са посочени · ')+missing.join(' · '),
     !compact&&clip(blocks[0]?.body||job.description,limit),
     detailed&&clip(changes(job.changes,lang),350),
     [open&&state(job,lang),prefs.source!==false&&source].filter(Boolean).join(' · '),

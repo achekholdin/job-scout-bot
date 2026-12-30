@@ -3,7 +3,7 @@ import {score} from './score.js';
 import {evaluate} from '../core.js';
 import {tr} from './i18n.js';
 import {clip} from './evidence.js';
-import {quick,temporary} from './quick.js';
+import {quick,temporary,activeFilters} from './quick.js';
 import {card} from './card.js';
 
 const key=(text,callback_data)=>({text,callback_data});
@@ -102,13 +102,15 @@ export function results(ui,args){
     const badges=[marks.includes('saved')?'★':'',marks.includes('applied')?'📨':'',marks.includes('hidden')?'−':''].join('');
     const number=items.length+1;
     const result=search&&evaluate(j,{...temporary(search,view.filters),enabled:true});
-    const offer=[prefs.pay!==false&&pay(j.salary,lang),prefs.mode!==false&&mode(j,lang),
+    const offer=[prefs.pay!==false&&(pay(j.salary,lang)||(!compact&&say('Salary not listed','Зарплата не указана','Заплата не е посочена'))),
       state(j,lang),prefs.score!==false&&fitLabel(score(j,config.career),lang),
-      prefs.date!==false&&!compact&&when(j.publishedAt,config),
+      prefs.date!==false&&!compact&&when(j.publishedAt,config)&&tr(lang,'Published')+' · '+when(j.publishedAt,config),
       prefs.source!==false&&prefs.density==='detailed'&&j.source,
       result?.kind==='incomplete'&&reasonText(result.reasons,lang)].filter(Boolean).join(' · ');
-    const company=[clip(j.company,34),!compact&&clip(j.location,30)].filter(Boolean).join(' · ');
-    const details=[accessLabel(j,config.career?.country||search?.remoteFrom,lang),company,clip(countries(j,lang),85),offer].filter(Boolean).join(' · ');
+    const company=[clip(j.company,34),!compact&&clip(j.location,30),prefs.mode!==false&&mode(j,lang)].filter(Boolean).join(' · ');
+    const eligibility=[accessLabel(j,config.career?.country||search?.remoteFrom,lang),
+      j.remoteCountries?.length&&clip(countries(j,lang),85)].filter(Boolean).join(' · ');
+    const details=[company,eligibility,offer].filter(Boolean).join(compact?' · ':'\n');
     items.push(number+'. '+badges+clip(j.title,compact?55:90)+'\n'+clip(details,size>5?230:compact?185:380));
     buttons.push(key(String(number),'job show '+id));
   }
@@ -125,8 +127,12 @@ export function results(ui,args){
   }
   else rows.push([group(say('Filters','Фильтры','Филтри'),search?'quickfilter':'menu'),home()]);
   if(!items.length) items.push(view.page>1?'No matches on this page. Try the previous page.':route==='new'?'No unviewed matches. Open All matches or set up notifications.':route==='saved'?'No saved jobs yet. Open a job and tap Save.':route==='applied'?'No applications yet. Open a job and tap Mark applied after applying.':'No matches on this page. Try Missing details, broaden your search or enable alerts for new jobs.');
-  const heading=[view.filters&&Object.values(view.filters).some(Boolean)?'⚙':null,searchId?name:tr(lang,name),tr(lang,periods[route]),query?.slice(0,120),ids.length+' · '+say('page','стр.','стр.')+' '+view.page+'/'+pages].filter(Boolean).join(' · ');
-  const screen=show(heading+'\n\n'+items.map(item=>items.length===1&&!buttons.length?tr(lang,item):item).join('\n\n'),rows);
+  if(!items.length&&search) rows.unshift([key('Search diagnostics','diagnose '+searchId),key('Missing details','incomplete '+searchId)]);
+  const period=route==='day'?say('Found in 24h','Найдены за сутки','Намерени за 24 часа'):
+    route==='week'?say('Found in 7 days','Найдены за 7 дней','Намерени за 7 дни'):tr(lang,periods[route]);
+  const heading=[searchId?name:tr(lang,name),period,query?.slice(0,120),ids.length+' · '+say('page','стр.','стр.')+' '+view.page+'/'+pages].filter(Boolean).join(' · ');
+  const summary=clip(activeFilters(search,view.filters,lang),160);
+  const screen=show(heading+(summary?'\n⚙ '+summary:'')+'\n\n'+items.map(item=>items.length===1&&!buttons.length?tr(lang,item):item).join('\n\n'),rows);
   ui.replies.items.at(-1).verbatim=true;
   return screen;
 }

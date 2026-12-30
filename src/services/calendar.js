@@ -45,13 +45,15 @@ export function calendar(ui,args){
   const page=action==='page'?Math.max(1,+id||1):1;
   const visible=events.slice((page-1)*5,page*5);
   const lines=visible.map(e=>fmt.format(e.start)+' · '+e.minutes+' min · '+e.title.slice(0,120)+'\n'+e.details);
-  const text=['Calendar · '+zone,lines.join('\n\n')||'No upcoming interviews.',
-    say('Auto follow-up','Автонапоминания','Автоматични напомняния')+' · '+(store.config().autoFollow?'✓':'—')].join('\n\n');
+  const off=events.length&&(!store.deliveryEnabled||store.config().paused);
+  const text=[say('Calendar','Календарь','Календар')+' · '+zone,lines.join('\n\n')||'No upcoming interviews.',
+    say('Auto follow-up','Автонапоминания','Автоматични напомняния')+' · '+(store.config().autoFollow?'✓':'—'),off&&say('Notifications are off or paused.','Уведомления выключены или приостановлены.','Известията са изключени или спрени.')].filter(Boolean).join('\n\n');
   if(!ui.showControls) return ui.replies.send(text);
   const key=(text,callback_data)=>({text,callback_data});
   const rows=visible.map(e=>[key(fmt.format(e.start)+' · '+e.title.slice(0,28),'track '+e.id)]);
   if(page>1) rows.push([key('Previous page','calendar page '+(page-1))]);
   if(events.length>page*5) rows.push([key('Next page','calendar page '+(page+1))]);
+  if(off) rows.push([key('Notifications','notifications')]);
   if(events.length) rows.push([key('ICS ↓','calendar export')]);
   rows.push([key(say('Toggle auto follow-up','Переключить автонапоминания','Промени напомнянията'),'calendar auto '+(store.config().autoFollow?'off':'on'))],
     [key('Applications','track'),key('Main menu','menu')]);

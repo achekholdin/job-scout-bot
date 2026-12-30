@@ -1,5 +1,5 @@
 import {score} from './score.js';
-import {words} from './listing.js';
+import {words,pay,mode} from './listing.js';
 import {tr} from './i18n.js';
 export function temporary(search,filters={}){
   const next={...search};
@@ -10,6 +10,16 @@ export function temporary(search,filters={}){
   }
   if(filters.publishedPay) next.requirePay=true;
   return next;
+}
+const names={remote:'Remote',hybrid:'Hybrid',onsite:'On-site',score:'Ranking',recent:'Discovered',published:'Published',company:'Company',salary:'Salary',skills:'Preferred skills'};
+export function activeFilters(search,f={},lang){
+  if(!search) return '';
+  const effective=temporary(search,f);
+  const modes=effective.modes?.length?effective.modes:[effective.mode].filter(v=>v&&v!=='any');
+  return [modes.map(m=>mode({mode:m},lang)).join(' / '),effective.remoteFrom,
+    effective.salaryMin?pay({min:effective.salaryMin,currency:effective.salaryCurrency,period:effective.salaryPeriod,kind:effective.salaryKind},lang)
+      :effective.requirePay&&words(lang,'Salary listed','С зарплатой','Със заплата'),
+    f.min&&f.min+'%+',f.sort&&tr(lang,names[f.sort])].filter(Boolean).join(' · ');
 }
 export function quick(ui,view,search,action,value){
   const config=ui.store.config(),lang=config.language;
@@ -38,7 +48,6 @@ export function quick(ui,view,search,action,value){
     const id=ui.store.add('searches',copy);
     return ui.showFilter(ui.store.get('searches',id),'Search saved. /searches\n');
   }
-  const names={remote:'Remote',hybrid:'Hybrid',onsite:'On-site',score:'Ranking',recent:'Discovered',published:'Published',company:'Company',salary:'Salary',skills:'Preferred skills'};
   const choices=field=>options[field].map(v=>key((view.draftFilters[field]===v?'✓ ':'')+(names[v]?tr(lang,names[v]):v+(field==='min'?'%+':'')),field+' '+v));
   const order=choices('sort');
   const rows=[choices('mode'),choices('pay'),[key((view.draftFilters.publishedPay?'✓ ':'')+say('Salary listed','С зарплатой','Със заплата'),'publishedPay')],
