@@ -1,3 +1,4 @@
+import {sourceHealth} from './services/freshness.js';
 import {europeSource} from './services/europe-feeds.js';
 import { Replies, confirmReply, sendReply } from './services/replies.js';
 import { duration, metricsReport } from './services/metrics.js';
@@ -78,7 +79,7 @@ export const help=`${memberHelp}
 /source https://jobs.ashbyhq.com/company
 /source smartrecruiters company
 /source pages ID 3 — Adzuna pages per scan (1–5)
-/coverage — weekly source stats
+/coverage [issues] [page] — weekly source stats
 /source adzuna gb QA Engineer
 /source himalayas BG QA
 /source dou
@@ -156,9 +157,13 @@ function toggleChoice(values,key) {
 const labels = (values,options) => values.map(value=>options[value]).join(', ');
 
 function sourcePage(store,args,command,format) {
+  const issues=command==='coverage'&&/^issues(?: |$)/.test(args);
+  if(issues) args=args.slice(6).trim();
   const page=args?Number(args):1;
   const size=8;
-  const sources=store.all('sources');
+  const sources=store.all('sources').filter(s=>!issues||!['Updated','No new jobs','Disabled'].includes(sourceHealth(s)));
+  if(issues&&!sources.length) return 'No source issues detected.';
+  if(issues) command+=' issues';
   if(!Number.isSafeInteger(page)||page<1||page>Math.max(1,Math.ceil(sources.length/size))) throw Error('Source page not found.');
   const rows=sources.slice((page-1)*size,page*size).map(format);
   if(page*size<sources.length) rows.push(`Next: /${command} ${page+1}`);
@@ -914,11 +919,12 @@ class Conversation {
         }
         out+=sourcePage(this.store,args,cmd,s=>`\n${s.id}. ${s.name} [${s.enabled?'on':'off'}]\nLast success: ${s.lastSuccess?new Date(s.lastSuccess).toISOString():'never'}; jobs: ${s.lastCount??'—'}; new: ${s.lastAdded??'—'}; queued: ${s.lastQueued??'—'}${s.error?'\nError: '+s.error:''}${s.nextTry>Date.now()?'\nNext retry after: '+new Date(s.nextTry).toISOString():''}${s.warning?'\nWarning: '+s.warning:''}`);
       } else if(cmd==='coverage') {
+        const lang=this.store.config().language;
         out=sourcePage(this.store,args,cmd,s=>{
           const week=this.store.week(s.id);
           const queries=Object.values(s.cursor?.queries||{});
           const progress=queries.length ? ` · queries completed in the last successful scan: ${queries.filter(q=>q.finished).length}/${queries.length}` : '';
-          return `${s.name} · scans: ${week.scans}, errors: ${week.errors}, new: ${week.added}, queued: ${week.queued}, missing work setup: ${week.missing}/${week.received}${progress}`;
+          return `${s.id}. ${s.name} · ${tr(lang,sourceHealth(s))} · scans: ${week.scans}, errors: ${week.errors}, empty: ${week.empty}, new: ${week.added}, queued: ${week.queued}, missing work setup: ${week.missing}/${week.received}${progress}`;
         });
       } else if(cmd==='scan') {
         if(this.engine.busy) out='Scan already in progress. Please wait';

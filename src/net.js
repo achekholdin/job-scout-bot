@@ -56,7 +56,10 @@ async function checkRobots(url, hosts) {
   }
   if(cached.parser.isAllowed(url,agent)===false) throw Error('robots.txt disallows this page');
 }
-export async function getHtml(url, hosts=allowed, maxBytes=5000000) {
+export async function getHtml(url, hosts=allowed, maxBytes=5000000, onRedirect) {
   await checkRobots(url,hosts);
-  return getText(url,maxBytes,hosts,undefined,next=>checkRobots(next,hosts));
+  return getText(url,maxBytes,hosts,undefined,async next=>{
+    await checkRobots(next,hosts);
+    onRedirect?.(next);
+  });
 }

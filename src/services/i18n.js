@@ -1,5 +1,18 @@
 // English UI labels are the keys. Never translate callback payloads or file contents.
-const pairs=`Open /find to start a new list.|Откройте /find для нового поиска.|Отворете /find за нов списък.
+const pairs=`The page suggests applications have closed.|По данным страницы приём откликов завершён.|Според страницата кандидатстването е приключило.
+Redirected to a job board. Check the original listing.|Ссылка ведёт на общий список. Уточните статус вакансии.|Връзката води към общ списък. Проверете обявата.
+Page reachable. Confirm availability on the employer website.|Страница открывается. Уточните статус у работодателя.|Страницата е достъпна. Проверете при работодателя.
+Listing page missing. The job may have closed.|Страница не найдена. Возможно, вакансия закрыта.|Страницата липсва. Обявата може да е закрита.
+Could not verify this site. Check the original listing.|Не удалось проверить сайт. Откройте оригинал вакансии.|Проверката е неуспешна. Отворете оригиналната обява.
+Source error|Ошибка источника|Грешка в източника
+Not checked|Нет проверок|Без проверки
+Stale source|Данные устарели|Остарели данни
+Check warning|Предупреждение|Предупреждение
+No new jobs|Без новых вакансий|Няма нови обяви
+Empty sample|Выборка пуста|Празна извадка
+Empty board|Нет открытых вакансий|Няма отворени позиции
+No source issues detected.|Проблем с источниками не обнаружено.|Няма проблеми с източниците.
+Open /find to start a new list.|Откройте /find для нового поиска.|Отворете /find за нов списък.
 Application not found. Use /track.|Отклик не найден. Откройте /track.|Кандидатурата не е намерена. Отворете /track.
 Add a scoring field first, e.g. /career skills SQL|Сначала укажите критерий, например /career skills SQL|Първо добавете критерий, например /career skills SQL
 Display|Отображение|Изглед

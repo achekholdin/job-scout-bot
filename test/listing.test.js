@@ -78,3 +78,20 @@ test('distinguish language requirements, alternatives, team language and mere me
  assert.deepEqual(languageEvidence({...j,description:'Russian not required.'}),[]);
  assert.equal(languageFit({...j,description:'Требуется английский B2.'},['английский']),true);
 });
+
+import {checkListing,sourceHealth} from '../src/services/freshness.js';
+test('archive markers, redirects and stale sources are separate from transport failures',async()=>{
+ const j={url:'https://jobs.dou.ua/companies/demo/vacancies/123/'};
+ for(const text of ['Вакансія неактивна','The vacancy has been archived','Sorry, this job has expired','Вакансия в архиве'])
+   assert.match(await checkListing(j,async()=>'<h1>'+text+'</h1>'),/closed/);
+ assert.match(await checkListing(j,async()=>'<script>This job has expired</script>Active'),/reachable/);
+ assert.match(await checkListing(j,async(url,hosts,limit,redirect)=>{
+   assert.deepEqual([...hosts],['jobs.dou.ua']);
+   redirect('https://jobs.dou.ua/vacancies/');return 'List';
+ }),/Redirected/);
+ const source={enabled:true,lastCount:0,lastSuccess:Date.now()};
+ assert.equal(sourceHealth(source),'Empty board');
+ assert.equal(sourceHealth({...source,partial:true}),'Empty sample');
+ assert.equal(sourceHealth({...source,lastSuccess:1}),'Stale source');
+ assert.equal(sourceHealth({...source,error:'HTTP 429'}),'Source error');
+});

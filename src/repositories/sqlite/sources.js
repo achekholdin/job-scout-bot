@@ -100,6 +100,7 @@ export function createSourceRepository(db, userId) {
     },
     week(id) {
       return db.prepare(`SELECT count(*) scans,count(nullif(error,'')) errors,
+        count(CASE WHEN received=0 AND error='' THEN 1 END) empty,
         coalesce(sum(added),0) added,coalesce(sum(queued),0) queued,
         coalesce(sum(missing_mode),0) missing,coalesce(sum(received),0) received
         FROM scan_history h JOIN source_subscriptions s ON s.source_id=h.source_id

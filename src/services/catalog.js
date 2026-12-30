@@ -183,7 +183,7 @@ export function ingest({sources, jobs, notifications, transaction, settings}, it
     }
 
     const queued = queues.reduce((sum, queue) => sum + queue.queued, 0);
-    sources.put(source.id, {...source, initialized: true, lastAdded: added, lastQueued: queued});
+    sources.put(source.id, {...source, initialized: true, partial:!complete, lastAdded: added, lastQueued: queued});
     const missing = items.filter(item => !item.mode || item.mode === 'unknown').length;
     sources.recordScan(source.id, items.length, added, queued, missing, '');
     return {added, queued};
