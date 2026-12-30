@@ -63,3 +63,18 @@ test('regional eligibility respects EU, EEA, ambiguous regions and contradictory
  assert.match(accessLabel({...j,description:'Remote worldwide. US only'},'BG'),/Check/);
  assert.equal(score({...j,remoteCountries:['DE']},{location:'Sofia'}).criteria[0].value,null);
 });
+
+import {languageEvidence,languageFit,languageSummary} from '../src/services/languages.js';
+test('distinguish language requirements, alternatives, team language and mere mentions',()=>{
+ const j={title:'QA Engineer',description:'Fluent Russian or Ukrainian. English B2. German preferred. Team speaks English. Russian clients.'};
+ assert.equal(languageFit(j,['Russian','English']),true);
+ assert.equal(languageFit(j,['Ukrainian','English']),true);
+ assert.equal(languageFit(j,['Russian']),false);
+ assert.match(languageSummary(j,'ru'),/Язык команды · EN/);
+ assert.match(languageSummary(j,'ru'),/RU \/ UA/);
+ assert.match(languageSummary(j,'ru'),/EN B2/);
+ assert.match(languageSummary(j,'ru'),/Желательно · DE/);
+ assert.equal(languageFit({...j,description:'Russian clients.'},['RU']),null);
+ assert.deepEqual(languageEvidence({...j,description:'Russian not required.'}),[]);
+ assert.equal(languageFit({...j,description:'Требуется английский B2.'},['английский']),true);
+});

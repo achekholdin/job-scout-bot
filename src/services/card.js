@@ -1,5 +1,6 @@
 import {countries,pay,linkFor,mode,fitLabel,when,words,state,reasonText} from './listing.js';
 import {tr} from './i18n.js';
+import {languageSummary} from './languages.js';
 import {score} from './score.js';
 import {evaluate} from '../core.js';
 import {sections,clip,evidence,changes} from './evidence.js';
@@ -55,7 +56,7 @@ export function card(ui,job,page,action,notice,searchId){
   if(action==='why'){
     const search=store.get('searches',page?.searchId||0);
     const evaluation=search&&evaluate(job,{...temporary(search,page?.filters),enabled:true});
-    return show(lines([heading,proof.detail,search?.name,evaluation&&reasonText(evaluation.reasons,lang)]),[[key('My profile','career')],[back]]);
+    return show(lines([heading,clip(languageSummary(job,lang,true),650),proof.detail,search?.name,evaluation&&reasonText(evaluation.reasons,lang)]),[[key('My profile','career')],[back]]);
   }
   if(action==='details'||action.startsWith('full')){
     const num=Number(action.slice(4))||0;
@@ -70,7 +71,7 @@ export function card(ui,job,page,action,notice,searchId){
       return show(lines([title,Array.from(desc).slice((num-1)*1650,num*1650).join('')]),[...rows,[back]]);
     }
     if(desc.length>650||blocks.length||(desc&&config.ai&&store.role==='owner')) rows.push([button(say('Full description','Полное описание','Цялото описание'),'full1')]);
-    return show(lines([heading,job.level,job.employmentType,source,clip(job.listedBy?.join(', '),160),clip(changes(job.changes,lang),400),blocks.length?blocks.map(b=>b.label+'\n'+clip(b.body,245)).join('\n\n'):clip(desc,650), tr(lang,'Mark applied records your application here. It does not send a résumé.')]),[...rows,[why,more],[back]]);
+    return show(lines([heading,clip(languageSummary(job,lang),220),job.level,job.employmentType,source,clip(job.listedBy?.join(', '),160),clip(changes(job.changes,lang),400),blocks.length?blocks.map(b=>b.label+'\n'+clip(b.body,245)).join('\n\n'):clip(desc,650), tr(lang,'Mark applied records your application here. It does not send a résumé.')]),[...rows,[why,more],[back]]);
   }
   const link=linkFor(job);
   const rows=[];
@@ -96,7 +97,7 @@ export function card(ui,job,page,action,notice,searchId){
   const missing=config.career?.skills?.filter(s=>!proof.found.includes(s)).slice(0,3);
   const text=lines([title,!open&&'🔴 '+state(job,lang),
     [job.company,job.location,prefs.mode!==false&&mode(job,lang)].filter(Boolean).join(' · '),
-    country,zones,prefs.pay!==false&&salary,
+    country,zones,prefs.pay!==false&&salary,clip(languageSummary(job,lang),compact?75:220),
     review?.kind==='incomplete'&&clip(reasonText(review.reasons,lang),200),
     open&&prefs.score!==false&&fitLabel(fit,lang),
     !compact&&[job.level,job.employmentType].filter(Boolean).join(' · '),

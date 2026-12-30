@@ -1,3 +1,4 @@
+import {languageFit} from './languages.js';
 import {words} from './listing.js';
 import {tr} from './i18n.js';
 import {phrase,any,remoteEligibility} from '../core.js';
@@ -40,7 +41,7 @@ export function score(job,p={}){
   }
   if(p.mode?.length) add('Format',10,job.mode&&job.mode!=='unknown'?any(job.mode,p.mode):null);
   if(p.level?.length) add('Level',10,job.level?any(job.level,p.level):null);
-  if(p.languages?.length) add('Languages',5,job.description?any(job.description,p.languages):null);
+  if(p.languages?.length) add('Languages',5,languageFit(job,p.languages));
   if(p.minimum||p.desired){
     const [amount,currency,period,kind]=(p.minimum||p.desired).split(' ');
     const s=job.salary;
