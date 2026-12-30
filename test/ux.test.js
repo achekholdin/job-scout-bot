@@ -513,3 +513,16 @@ test('list distinguishes discovery from publication and surfaces applied filters
   assert.match(x.last.text,/⚙ Remote/);
   assert.match(x.last.text,/Published.*2020/);
 });
+
+test('review ends on the last job with undo and a preview count does not mark it viewed',async t=>{
+  const x=setup(t),job=normalizeJob({title:'QA Tester',mode:'remote',url:'https://example.org/end'});
+  x.ingest([job]);await x.send('/new');
+  for(const a of ['Filters','Remote','Count matches']) await x.click(a);
+  assert.match(x.last.text,/Matches · 1/);
+  for(const a of ['Show results','Quick review','Hide & next']) await x.click(a);
+  assert.match(x.last.text,/Review complete/);
+  assert.ok(!x.last.markup.inline_keyboard.flat().some(b=>b.text==='Hide & next'));
+  await x.click('Undo last action');
+  assert.ok(!x.user.marks(job.id).includes('hidden'));
+  assert.match(x.last.text,/QA Tester/);
+});

@@ -34,19 +34,21 @@ export function card(ui,job,page,action,notice,searchId){
   const more=button(say('More','Ещё','Още'),'more');
   const why=button(say('Why this match?','Почему подходит?','Защо съвпада?'),'why');
   const history=key('Manage application','track '+id);
+  if(action==='tools') return show(title,[
+    [key('Analyze fit','coach analyze '+id),key('Prepare interview','coach practice '+id)],
+    [why,key('Check availability','availability '+id)],[more,back]]);
+  if(action==='employer') return show(employer,[
+    [key('Company','follow info '+id),key('Follow company','follow add '+id)],
+    [key('Similar jobs','follow similar '+id)],[more,back]]);
   if(action==='more'||action==='hidden'){
     const rows=[
       [key('Folders','folder edit '+id),key('Compare','folder compare '+id),key('Later','folder delay '+id)],
-      [key('CV tools','cv job '+id),key('Analyze fit','coach analyze '+id)],
-      [key('Prepare interview','coach practice '+id),why],
-      [key('Check availability','availability '+id)]];
-    rows.push([key('Main menu','menu')]);
-    if(job.company) rows.push([key('Company','follow info '+id)]);
-    if(job.company) rows.push([key('Follow company','follow add '+id),key('Similar jobs','follow similar '+id)]);
+      [key('CV tools','cv job '+id),button(say('Fit and preparation','Оценка и подготовка','Оценка и подготовка'),'tools')]];
+    if(job.company) rows.push([button('Company','employer')]);
     if(applied) rows.push([history,button('✓ Undo applied','unapply')]);
-    if(page&&index<page.ids.length-1&&open) rows.push(['saved','hidden','applied'].map((a,i)=>key(['Save & next','Hide & next','Applied & next'][i],'job next '+id+' '+a)));
+    if(page&&page.mode!=='quick'&&index<page.ids.length-1&&open) rows.push(['saved','hidden','applied'].map((a,i)=>key(['Save & next','Hide & next','Applied & next'][i],'job next '+id+' '+a)));
     if(hidden) rows.push(['role','country','mode'].map((v,i)=>key(['Different role','Country','Work setup'][i],'feedback '+v+' '+id)));
-    rows.push([button(hidden?'Undo hide':'Not interested',hidden?'unhide':'hidden'),...(job.company?[key('Exclude company','companies block '+id)]:[])],[back]);
+    rows.push([button(hidden?'Undo hide':'Not interested',hidden?'unhide':'hidden'),...(job.company?[key('Exclude company','companies block '+id)]:[])],[back,key('Main menu','menu')]);
     return show(lines([title,tr(lang,notice)]),rows);
   }
   if(action==='why'){

@@ -68,7 +68,7 @@ export function results(ui,args){
     delete view.draftFilters;
     return refresh();
   }
-  if(search&&['quickfilter','mode','pay','min','publishedPay','sort','reset','savecopy'].includes(action)) return quick(ui,view,search,action,value);
+  if(search&&['quickfilter','advanced','count','mode','pay','min','publishedPay','sort','reset','savecopy'].includes(action)) return quick(ui,view,search,action,value);
   if(action==='page') view.page=pageNumber(value);
   if(action==='period'&&search&&Object.hasOwn(periods,value))
     return browse(ui,value,[searchId,1,query].join(' ').trim(),{mode:'list',filters:view.draftFilters||view.filters});
@@ -78,7 +78,8 @@ export function results(ui,args){
     return show(name,rows.concat([[group('Back','list'),home()]]));
   }
   if(action==='undo'&&view.undo){
-    const {id,reverse}=view.undo;
+    const {id,reverse,mark}=view.undo;
+    if(mark&&view.totals?.[mark]) view.totals[mark]--;
     store.setJobAction(id,reverse);
     delete view.undo;
     return jobCard(ui,'show '+id);
@@ -160,16 +161,26 @@ export function jobCard(ui,args) {
   if(page?.size) page.page=Math.floor(page.ids.indexOf(id)/page.size)+1;
   if(action==='next'&&page&&['saved','hidden','applied'].includes(searchId)){
     const next=page.ids[page.ids.indexOf(id)+1];
-    delete page.undo;
     if(!store.marks(id).includes(searchId)){
       store.setJobAction(id,searchId);
-      page.undo={id,reverse:{saved:'unsave',hidden:'unhide',applied:'unapply'}[searchId]};
+      page.totals??={saved:0,hidden:0,applied:0};
+      page.totals[searchId]++;
+      page.undo={id,mark:searchId,reverse:{saved:'unsave',hidden:'unhide',applied:'unapply'}[searchId]};
     }
     if(next) return jobCard(ui,'show '+next);
-    return card(ui,store.getJob(id),page,'show',notices[searchId]);
+    const {language}=store.config();
+    const say=(...a)=>words(language,...a),counts=page.totals;
+    const rows=[];
+    if(page.undo) rows.push([group(say('Undo last action','Отменить действие','Отмени действието'),'undo')]);
+    rows.push([key('Saved jobs','saved'),group('Back to results','list')],[home()]);
+    return ui.showControls([say('Review complete','Разбор завершён','Прегледът приключи'),
+      counts&&say('Actions in this list','Действия в этом списке','Действия в списъка'),
+      counts&&('★ '+counts.saved+' · '+say('Hidden','Скрыто','Скрити')+' '+counts.hidden+' · '+say('Marked applied','Отмечено откликов','Отбелязани кандидатури')+' '+counts.applied),
+      searchId==='applied'&&tr(language,'Mark applied records your application here. It does not send a résumé.')].filter(Boolean).join('\n'),
+      {inline_keyboard:rows},{browse:page});
   }
   if(action==='link') return ui.replies.document('listing.txt',[job.url,job.applyUrl].filter(Boolean).join('\n'));
-  if(['more','details','why'].includes(action)||/^full\d+$/.test(action)) return card(ui,job,page,action);
+  if(['more','details','why','tools','employer'].includes(action)||/^full\d+$/.test(action)) return card(ui,job,page,action);
   if(action==='show') {
     if(page?.current!==id||!page) store.viewJob(id);
     if(page) page.current=id;
