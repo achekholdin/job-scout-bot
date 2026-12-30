@@ -184,8 +184,8 @@ export class Store extends UserStore {
   botConfig() { return this.#repos.settings.botConfig(); }
   get updates() { return this.#repos.updates; }
   patchBot(changes) { this.#repos.settings.patchBot(changes); }
-  installCompanySources(companies) {
-    this.#repos.transaction(() => this.#repos.sources.installCompanySources(companies));
+  installCompanySources(companies,catalog) {
+    this.#repos.transaction(() => this.#repos.sources.installCompanySources(companies,catalog));
   }
   importBoard(source, result) {
     return this.#repos.transaction(() => {

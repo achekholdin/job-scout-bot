@@ -12,6 +12,7 @@ import { hostname } from "node:os";
 import { Store } from "./db.js";
 import { OwnershipError } from "./storage.js";
 import { LimitError } from "./repositories/sqlite/usage.js";
+import {europeCompanies} from "./europe-companies.js";
 import companies from "./idagent-companies.json" with { type: "json" };
 import { Telegram } from "./telegram.js";
 import { Engine } from "./engine.js";
@@ -97,6 +98,7 @@ if (action === "--bind-owner") {
 }
 if (store.backupPath) console.log("Private sources isolated. Backup:", store.backupPath);
 store.installCompanySources(companies);
+store.installCompanySources(europeCompanies, 'europe');
 store.metrics.start();
 const tg = new Telegram(token,fetch,store.metrics),
   engine = new Engine(store, tg),

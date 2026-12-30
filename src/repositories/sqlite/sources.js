@@ -69,15 +69,15 @@ export function createSourceRepository(db, userId) {
       const result = updateSubscription.run(Number(Boolean(enabled)), userId, Number(id));
       if (result.changes) updateSource.run(JSON.stringify(source), Number(id));
     },
-    installCompanySources(companies) {
-      const key = 'idagent_companies_v1';
+    installCompanySources(companies,catalog='idagent') {
+      const key = catalog+'_companies_v1';
       if (db.prepare('SELECT 1 FROM settings WHERE key=?').get(key)) return;
       const existing = new Set(all().map(sourceKey));
       let id = sequence.get().id;
       for (const {name, source, boardScope} of companies) {
         if (!source || existing.has(sourceKey(source))) continue;
         existing.add(sourceKey(source));
-        insert(++id, {...source, name, boardScope, catalog: 'idagent', enabled: true});
+        insert(++id, {...source, name, boardScope, catalog, enabled: true});
       }
       saveSequence.run(String(id));
       db.prepare('INSERT INTO settings VALUES (?,?)').run(key, '1');

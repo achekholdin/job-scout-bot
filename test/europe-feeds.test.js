@@ -46,3 +46,20 @@ test('Himalayas refreshes newest page and advances history without retiring othe
   db.ingest([{...result.jobs[0],expiresAt:1}],db.get('sources',id),[]);
   assert.equal(db.catalog(defaultSearch).jobs.length,0);
 });
+
+import {europeCompanies} from '../src/europe-companies.js';
+test('EU additions install once after the old directory and preserve opt-outs',t=>{
+  const db=new Store(':memory:',{owner:'42'});t.after(()=>db.close());
+  db.installCompanySources([{name:'Original',source:{type:'lever',board:'original'}}]);
+  const original=db.all('sources').find(s=>s.catalog);
+  db.remove('sources',original.id);
+  const old=db.add('sources',{type:'greenhouse',board:'xebiacee',enabled:false});
+  db.installCompanySources(europeCompanies,'europe');
+  const eu=db.all('sources').filter(s=>s.catalog==='europe');
+  assert.equal(eu.length,7);
+  assert.ok(eu.every(s=>!s.private&&s.enabled));
+  db.remove('sources',eu[0].id);
+  db.installCompanySources(europeCompanies,'europe');
+  assert.equal(db.get('sources',old).enabled,false);
+  assert.equal(db.all('sources').filter(s=>s.catalog).length,6);
+});
