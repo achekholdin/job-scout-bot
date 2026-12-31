@@ -2,24 +2,32 @@ import {phrase} from '../core.js';
 import {words,fitLabel,pay,accessLabel} from './listing.js';
 import {tr} from './i18n.js';
 const groups=[
-  ['Requirements','Требования','Изисквания','must have','qualifications','what you bring'],
-  ['Responsibilities','Обязанности','Задължения','what you will do','отговорности'],
-  ['Nice to have','Будет плюсом','Предимство','preferred qualifications','bonus points'],
-  ['Benefits','Условия','Придобивки','what we offer','мы предлагаем','какво предлагаме'],
-  ['Hiring process','Этапы отбора','Процес на подбор','interview process'],
-  ['About the role','О вакансии','За позицията','about the job']
+  ['Requirements','Требования','Изисквания','must have','qualifications','what you bring','your profile',
+    'what we expect','what we expect from you','required skills','minimum qualifications','what you need','what you will need','your qualifications','что мы ожидаем','мы ожидаем'],
+  ['Responsibilities','Обязанности','Задължения','what you will do','отговорности','your responsibilities',
+    'key responsibilities','you will be','you will',"what you'll do",'what you’ll do','your daily tasks','задачи','чем предстоит заниматься'],
+  ['Nice to have','Будет плюсом','Предимство','preferred qualifications','bonus points','nice-to-have','nice to haves','будет преимуществом'],
+  ['Benefits','Условия','Придобивки','what we offer','мы предлагаем','какво предлагаме','perks and benefits','what we offer you','что мы предлагаем'],
+  ['Hiring process','Этапы отбора','Процес на подбор','interview process','recruitment process','our hiring process','этапы собеседования'],
+  ['About the role','О вакансии','За позицията','about the job','about project','about the project','о проекте','за проекта']
 ];
 const aliases=new Map(groups.flatMap(g=>g.map(name=>[name.toLowerCase(),g])));
 const heading=new RegExp('(?:^|\\n|[.!?] +| +(?=[^:\\n]{2,30}:))('+[...aliases.keys()].sort((a,b)=>b.length-a.length).join('|')+')[ \\t]*(?::|\\r?\\n|$)','giu');
-export function sections(text='',lang){
+export function descriptionSections(text='',lang){
   const found=[...text.matchAll(heading)];
   const blocks=new Map();
   found.forEach((m,i)=>{
     const group=aliases.get(m[1].toLowerCase());
     const body=text.slice(m.index+m[0].length,found[i+1]?.index).trim();
-    if(body&&group&&!blocks.has(group)) blocks.set(group,body);
+    if(body&&group) blocks.set(group,[blocks.get(group),body].filter(Boolean).join('\n'));
   });
-  return groups.filter(g=>blocks.has(g)).map(g=>({label:words(lang,...g),body:blocks.get(g)}));
+  const intro=found.length?text.slice(0,found[0].index).trim():text;
+  return {intro,blocks:groups.filter(g=>blocks.has(g)).map(g=>({
+    kind:g[0],label:words(lang,...g),body:blocks.get(g)
+  }))};
+}
+export function sections(text,lang){
+  return descriptionSections(text,lang).blocks;
 }
 export function clip(text,n){
   if(!text) return '';

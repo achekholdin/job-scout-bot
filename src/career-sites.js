@@ -82,7 +82,7 @@ function cardJobs($, source, page) {
       const heading=card.find('.faq-item__header').text().trim();
       const [title,location]=heading.split('|').map(value=>value.trim());
       const job=normalizeJob({title,location,company:source.name,url:source.url,
-        description:card.find('.faq-item__text').text()});
+        description:card.find('.faq-item__text').html()});
       // Multiple roles share one accordion page, including titles in different regions.
       job.id=idFor(new URL('?role='+encodeURIComponent(heading),source.url).href);
       jobs.push(job);
@@ -92,7 +92,7 @@ function cardJobs($, source, page) {
     const href = link.attr('href');
     if (source.url==='https://telegram.org/jobs' && card.is('h3') && href?.startsWith('#')) {
       jobs.push(normalizeJob({url:new URL(href,page).href,title:card.text(),company:source.name,
-        description:card.nextUntil('h3').text()}));
+        description:$.html(card.nextUntil('h3'))}));
       continue;
     }
     if (!href || href.startsWith('#')) continue;
@@ -102,7 +102,7 @@ function cardJobs($, source, page) {
     if (title.length < 2 || /^(apply( now)?|view job|see details|learn more|read more)$/i.test(title)) continue;
     const location = card.find(source.locationSelector || '.cities,.job-location,[itemprop=jobLocation]').first().text().trim();
     jobs.push(normalizeJob({url:url.href, title, company:source.name, location,
-      description:card.find(source.descriptionSelector || '.sh-info,.job-description').first().text(),
+      description:card.find(source.descriptionSelector || '.sh-info,.job-description').first().html(),
       mode:/\bhybrid\b/i.test(location)?'hybrid':/віддалено|удал[её]нно|\bremote\b/i.test(location)?'remote':''}));
   }
   return jobs;
@@ -181,7 +181,7 @@ export async function collectCareerPage(source, searches, getPage, parseHtml) {
       if(!Array.isArray(posts)) throw Error('Unexpected list format Acronis');
       return {jobs:posts.map(j=>normalizeJob({title:j.title,url:j.url,company:source.name,
         location:[j.primaryLocation,...(j.additionalLocations||[])].map(l=>l?.descriptor).filter(Boolean).join('; '),
-        publishedAt:j.startDate,description:load(j.jobDescription || '').text()})),complete:false};
+        publishedAt:j.startDate,description:j.jobDescription})),complete:false};
     }
     const groups=JSON.parse(initial('#__NEXT_DATA__').text()).props?.pageProps?.initialState?.contentStore?.jobs?.data;
     const posts=groups?.find(g=>g.id===0)?.jobs;

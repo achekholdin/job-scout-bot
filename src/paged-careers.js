@@ -27,7 +27,7 @@ async function fetchPage(source,term,page,offset,read,readHtml) {
     return {total:data.data.total_count,jobs:items.map(j=>{
       if(!j.job_id) throw Error('Unexpected job format Sea');
       return normalizeJob({url:new URL('/position/'+encodeURIComponent(j.job_id),origin).href,title:j.job_name,company:source.name,
-        description:html([j.job_description,j.requirements].filter(Boolean).join(' ')).text()});
+        description:[j.job_description,j.requirements].filter(Boolean).join('\n')});
     })};
   }
   const url=new URL('/rcrt/loadJobList.do',origin);

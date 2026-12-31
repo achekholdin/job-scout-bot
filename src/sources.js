@@ -9,7 +9,8 @@ import { collectQueryPages, queryTerms } from './services/query-pages.js';
 import { sharedReader } from './services/request-policy.js';
 import { isPrivateSource } from './services/visibility.js';
 import { collectPagedCareers } from './paged-careers.js';
-export const plain = s => cheerio.load(String(s||'')).text().replace(/\s+/g,' ').trim();
+import { descriptionText } from './services/description.js';
+export const plain = s => descriptionText(s).trim();
 const dedupe = jobs => [...new Map(jobs.map(j=>[j.id,j])).values()];
 function safeJob(j) { try {return normalizeJob(j);} catch {return null;} }
 
@@ -293,7 +294,12 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
       const data=JSON.parse(await load(`https://${host}/v0/postings/${source.board}?mode=json&skip=${skip}&limit=100`));
       if(!Array.isArray(data)) throw Error('Unexpected format Lever');
       received+=data.length;
-      jobs.push(...data.map(j=>safeJob({title:j.text,url:j.hostedUrl,applyUrl:j.applyUrl,description:plain(j.description)+' '+(j.lists||[]).map(l=>plain(l.content)).join(' '),location:(j.categories?.allLocations||[]).join('; ')||j.categories?.location,company:source.board,mode:({remote:'remote',hybrid:'hybrid',onsite:'onsite','on-site':'onsite'})[j.workplaceType]||'',salary:j.salaryRange?{min:j.salaryRange.min,max:j.salaryRange.max,currency:j.salaryRange.currency,period:({per_year:'year',per_month:'month',per_hour:'hour',year:'year',month:'month',hour:'hour'})[j.salaryRange.interval],kind:'unknown'}:null})).filter(Boolean));
+      jobs.push(...data.map(j=>safeJob({title:j.text,url:j.hostedUrl,applyUrl:j.applyUrl,
+        description:[plain(j.description),...(j.lists||[]).flatMap(l=>[plain(l.text),plain(l.content)]),plain(j.additional)].filter(Boolean).join('\n'),
+        location:(j.categories?.allLocations||[]).join('; ')||j.categories?.location,company:source.board,
+        employmentType:j.categories?.commitment,
+        mode:({remote:'remote',hybrid:'hybrid',onsite:'onsite','on-site':'onsite'})[j.workplaceType]||'',
+        salary:j.salaryRange?{min:j.salaryRange.min,max:j.salaryRange.max,currency:j.salaryRange.currency,period:({per_year:'year',per_month:'month',per_hour:'hour',year:'year',month:'month',hour:'hour'})[j.salaryRange.interval],kind:'unknown'}:null})).filter(Boolean));
       if(data.length<100){done=true;break;}
     }
     if(!done) throw Error('Too many jobs Lever: page limit reached');

@@ -185,6 +185,11 @@ export function quietNow(config, now = new Date()) {
   const n = Number(p.find(x=>x.type==='hour').value)*60+Number(p.find(x=>x.type==='minute').value);
   return a < b ? n >= a && n < b : n >= a || n < b;
 }
+export function inferMode(title,location='') {
+  const text=title+' '+location;
+  if(/\b(?:hybrid|on[- ]?site|not remote|non[- ]remote|no remote)\b/i.test(text)) return '';
+  return /^remote\b/i.test(String(location).trim())||/(?:\bremote|\(\s*(?:fully |100% )?remote\s*\)|\[remote\])\s*$/i.test(title)?'remote':'';
+}
 export function normalizeJob(j) {
   const title = String(j.title || '').replace(/\s+/g,' ').trim().slice(0,250);
   if (title.length < 2) throw Error('Missing job title');
@@ -194,7 +199,7 @@ export function normalizeJob(j) {
     try {canonicalUrl(j.applyUrl);applyUrl=new URL(j.applyUrl).href;} catch {}
   }
   const location=String(j.location||'').slice(0,200);
-  const mode=j.mode||(/^remote\b/i.test(location.trim())||/\bremote\s*$/i.test(title)?'remote':'');
+  const mode=j.mode||inferMode(title,location);
   return {...j, url, applyUrl, mode, id:idFor(url), title, company:String(j.company||'').slice(0,150), location, description:descriptionText(j.description).slice(0,14000), level: j.level || title.match(/\b(senior|junior|middle|mid|lead|principal|intern)\b/i)?.[0]?.toLowerCase() || ''};
 }
 export const list = s => s.split(',').map(x=>x.trim()).filter(Boolean).slice(0,30);

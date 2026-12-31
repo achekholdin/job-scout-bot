@@ -12,7 +12,8 @@ const names={
 };
 const codes=new Map(Object.entries(names).map(([k,v])=>[k,new RegExp('^(?:'+v+')$','iu')]));
 const mention=new RegExp('(?<![\\p{L}\\p{N}])(?:'+Object.values(names).join('|')+')(?![\\p{L}\\p{N}])','giu');
-const levels=/\b(?:[ABC][12]\+?|upper[- ]intermediate|intermediate|native|fluent|advanced|proficient)\b/i;
+const cefr=/\b[ABC][12]\b\+?/i;
+const levels=/\b(?:upper[- ]intermediate|intermediate|native|fluent|advanced|proficient)\b/i;
 const team=/working language|language of (?:our|the) team|team (?:speaks|communicates)|-speaking team|рабочий язык|язык команды|в команде общаемся|работен език/iu;
 const optional=/nice to have|preferred|a (?:plus|bonus)|optional|желател|будет плюсом|предимство/iu;
 const negative=/not (?:required|needed|mandatory|necessary)|no .{0,35}(?:required|needed)|не требуется|не обязател|не е задължител/iu;
@@ -29,12 +30,18 @@ export function languageEvidence(job){
       if(!matches.length||negative.test(text)) continue;
       const keys=[...new Set(matches.map(m=>code(m[0])))];
       const kind=team.test(text)?'team':optional.test(text)?'optional':
-        required.test(text)||levels.test(text)?'required':'mentioned';
-      const level=keys.length===1?text.match(levels)?.[0]:'';
+        required.test(text)||cefr.test(text)||levels.test(text)?'required':'mentioned';
+      const byLanguage={};
+      for(const match of matches){
+        const after=text.slice(match.index+match[0].length);
+        const explicit=after.match(/^\s*(?:[-:(–]\s*)?([ABC][12]\b\+?)/i);
+        if(explicit) byLanguage[code(match[0])]=explicit[1].toUpperCase();
+      }
+      if(keys.length===1) byLanguage[keys[0]]??=text.match(cefr)?.[0]||text.match(levels)?.[0];
       const alternative=keys.length>1&&/(?:\bor\b| или | або |\/)/iu.test(text);
-      const label=keys.join(alternative?' / ':' + ')+(level?' '+level:'');
+      const label=keys.map(k=>[k,byLanguage[k]].filter(Boolean).join(' ')).join(alternative?' / ':' + ');
       if(!found.some(v=>v.kind===kind&&v.label===label)){
-        found.push({kind,label,keys,alternative,quote:text.trim().slice(0,200)});
+        found.push({kind,label,keys,byLanguage,alternative,quote:text.trim().slice(0,200)});
       }
     }
   }
@@ -42,11 +49,20 @@ export function languageEvidence(job){
 }
 
 export function languageFit(job,profile){
-  const known=new Set(profile.map(v=>code(v.trim().split(/\s+/)[0])).filter(Boolean));
+  const scale=['A1','A1+','A2','A2+','B1','B1+','B2','B2+','C1','C1+','C2','C2+'];
+  const rank=text=>scale.indexOf(text?.match(cefr)?.[0].toUpperCase());
+  const known=new Map();
+  for(const name of profile){
+    const key=code(name.trim().split(/\s+/)[0]);
+    if(key) known.set(key,Math.max(known.get(key)??-1,rank(name)));
+  }
   if(!known.size) return null;
   const needs=languageEvidence(job).filter(v=>v.kind==='required');
   if(!needs.length) return null;
-  return needs.every(v=>v.alternative?v.keys.some(k=>known.has(k)):v.keys.every(k=>known.has(k)));
+  return needs.every(v=>{
+    const accepts=k=>known.has(k)&&(known.get(k)<0||known.get(k)>=rank(v.byLanguage[k]));
+    return v.alternative?v.keys.some(accepts):v.keys.every(accepts);
+  });
 }
 
 export function languageSummary(job,lang,details=false){

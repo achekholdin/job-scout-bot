@@ -1,7 +1,9 @@
 import { scopedId } from '../../services/visibility.js';
+import { inferMode } from '../../core.js';
 
 function readData(row) {
   const job=row&&JSON.parse(row.data);
+  if(job && !job.mode && inferMode(job.title,job.location)) job.mode='remote';
   if(job?.expiresAt&&job.expiresAt<=Date.now()) job.active=false;
   return job;
 }

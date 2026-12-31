@@ -12,7 +12,7 @@ function mayHaveNewMatches(job, previous) {
 
 const detailFields = ['mode','location','description','company','salary','remoteCountries'];
 const mergedFields = ['company','location','description','mode','level','salary','publishedAt',
-  'applyUrl','employmentType','countries','remoteCountries'];
+  'applyUrl','employmentType','countries','timezoneRestrictions'];
 
 function savePublications(jobs, items, source, seenAt) {
   const seen = new Set();
@@ -61,6 +61,13 @@ export function mergePublications(publications, enabled) {
     if (hasValue(job[field])) continue;
     const other = candidates.find(candidate => hasValue(candidate[field]));
     if (other) job[field] = other[field];
+  }
+  // Keep the region and its scope together. A second board cannot widen
+  // explicit restrictions on the selected publication.
+  if (!job.remoteCountries?.length && job.worldwide == null && (!job.mode || job.mode==='remote')) {
+    const region=candidates.find(j=>j.remoteCountries?.length||j.worldwide===true);
+    if(region?.remoteCountries?.length) job.remoteCountries=region.remoteCountries;
+    else if(region?.worldwide) job.worldwide=true;
   }
   return job;
 }

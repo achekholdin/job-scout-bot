@@ -4,6 +4,31 @@ import {parseHtml} from '../src/sources.js';
 import {pay,linkFor} from '../src/services/listing.js';
 import {jobActions,jobMessage} from '../src/telegram.js';
 import {score} from '../src/services/score.js';
+import {collect,plain} from '../src/sources.js';
+import {normalizeJob} from '../src/core.js';
+import {mergePublications} from '../src/services/catalog.js';
+
+test('preserve Lever headings, list boundaries and commitment',async()=>{
+  assert.equal(plain('<h2>Requirements</h2><ul><li>Java</li><li>SQL</li></ul>'),'Requirements\n• Java\n• SQL');
+  const post={text:'QA Engineer (remote)',hostedUrl:'https://example.org/1',categories:{commitment:'Full-time'},
+    lists:[{text:'Your profile:',content:'<li>SQL</li>'},{text:'You will be:',content:'<li>Testing</li>'}]};
+  const {jobs:[j]}=await collect({type:'lever',board:'demo'},async()=>JSON.stringify([post]));
+  assert.equal(j.employmentType,'Full-time');
+  assert.equal(j.mode,'remote');
+  assert.deepEqual(sections(j.description,'ru').map(s=>s.body),['• SQL','• Testing']);
+  const title='QA Engineer (not remote)';
+  assert.equal(normalizeJob({title,url:j.url}).mode,'');
+});
+
+test('merged regional evidence keeps explicit restrictions',()=>{
+  const rich={sourceId:1,description:'QA',mode:'remote'};
+  const other={sourceId:2,worldwide:true,timezoneRestrictions:['+1']};
+  const merge=()=>mergePublications([{job:rich,lastSeen:90},{job:other,lastSeen:70}],new Set([1,2]));
+  assert.equal(merge().worldwide,true);
+  assert.deepEqual(merge().timezoneRestrictions,['+1']);
+  rich.remoteCountries=['FR'];
+  assert.equal(merge().worldwide,undefined);
+});
 
 test('structured offers preserve lower, upper, exact and range semantics',()=>{
   for(const [fields,text] of [[{minValue:2},'from 2'],[{maxValue:4},'up to 4'],[{value:3},'3'],[{minValue:2,maxValue:4},'2–4']]){
@@ -65,6 +90,13 @@ test('regional eligibility respects EU, EEA, ambiguous regions and contradictory
 });
 
 import {languageEvidence,languageFit,languageSummary} from '../src/services/languages.js';
+test('compare explicit CEFR levels for each language and alternatives',()=>{
+  const job={title:'QA',description:'English B2 or German C1 required.'};
+  assert.equal(languageFit(job,['English A1']),false);
+  assert.equal(languageFit(job,['German B2']),false);
+  assert.equal(languageFit(job,['German C1']),true);
+  assert.equal(languageFit({...job,description:'English C1 required'},['English B2']),false);
+});
 test('distinguish language requirements, alternatives, team language and mere mentions',()=>{
  const j={title:'QA Engineer',description:'Fluent Russian or Ukrainian. English B2. German preferred. Team speaks English. Russian clients.'};
  assert.equal(languageFit(j,['Russian','English']),true);
