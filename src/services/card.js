@@ -28,7 +28,9 @@ export function card(ui,job,page,action,notice,searchId){
   const employer=[job.company,job.location,mode(job,lang)].filter(Boolean).join(' · ');
   const country=[proof.access,(!proof.access||job.remoteCountries?.length)&&countries(job,lang)].filter(Boolean).join('\n');
   const salary=pay(job.salary,lang)||say('Salary not listed','Зарплата не указана','Заплата не е посочена');
-  const source=[job.credit,job.source,job.lastSeenAt&&say('Last seen ','Проверено ','Проверено ')+when(job.lastSeenAt,config)].filter(Boolean).join(' · ');
+  const sources=[...new Set([job.credit,job.source].filter(Boolean))];
+  const source=[...sources.filter(name=>name!==job.company||name===job.credit),
+    job.lastSeenAt&&say('Last seen ','Проверено ','Проверено ')+when(job.lastSeenAt,config)].filter(Boolean).join(' · ');
   const zones=job.timezoneRestrictions?.length?'UTC · '+job.timezoneRestrictions.join(', '):'';
   const heading=lines([title,employer,country,zones,salary]);
   const index=page?.ids.indexOf(id);
@@ -71,7 +73,11 @@ export function card(ui,job,page,action,notice,searchId){
       return show(lines([title,Array.from(desc).slice((num-1)*1650,num*1650).join('')]),[...rows,[back]]);
     }
     if(desc.length>650||blocks.length||(desc&&config.ai&&store.role==='owner')) rows.push([button(say('Full description','Полное описание','Цялото описание'),'full1')]);
-    return show(lines([heading,clip(languageSummary(job,lang),220),job.level,job.employmentType,source,clip(job.listedBy?.join(', '),160),clip(changes(job.changes,lang),400),blocks.length?blocks.map(b=>b.label+'\n'+clip(b.body,245)).join('\n\n'):clip(desc,650), tr(lang,'Mark applied records your application here. It does not send a résumé.')]),[...rows,[why,more],[back]]);
+    const otherSources=job.listedBy?.filter(name=>name!==job.company&&!sources.includes(name)).join(', ');
+    const summary=blocks.length?blocks.map(b=>b.label+'\n'+clip(b.body,245)).join('\n\n'):clip(desc,650);
+    return show([lines([heading,clip(languageSummary(job,lang),220),job.level,job.employmentType,source,
+      clip(otherSources,160),clip(changes(job.changes,lang),400)]),summary,
+      tr(lang,'Mark applied records your application here. It does not send a résumé.')].filter(Boolean).join('\n\n'),[...rows,[why,more],[back]]);
   }
   const link=linkFor(job);
   const rows=[];

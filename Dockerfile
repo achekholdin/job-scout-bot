@@ -1,6 +1,7 @@
 FROM node:24-bookworm-slim
 WORKDIR /app
 COPY package*.json ./
+COPY compat/domutils/package.json compat/domutils/index.js ./compat/domutils/
 RUN npm ci --omit=dev
 COPY src ./src
 RUN mkdir /app/data && chown node:node /app/data

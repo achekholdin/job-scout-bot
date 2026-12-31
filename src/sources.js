@@ -284,7 +284,7 @@ export async function collect(source, load=getText, loadHtml=getHtml, searches=[
     const data=JSON.parse(await load(source.boardTitles?url:url+'?content=true',source.catalog?24000000:5000000));
     if(!Array.isArray(data.jobs)) throw Error('Unexpected format Greenhouse');
     const posts=source.boardTitles?data.jobs.filter(j=>any(j.title,source.boardTitles)):data.jobs;
-    jobs=posts.map(j=>safeJob({title:j.title,url:j.absolute_url,description:plain(j.content),location:j.location?.name,company:source.board})).filter(Boolean);
+    jobs=posts.map(j=>safeJob({title:j.title,url:j.absolute_url,description:j.content,location:j.location?.name,company:source.board})).filter(Boolean);
     complete=jobs.length===posts.length;
   } else if(source.type==='lever') {
     let done=false, received=0;

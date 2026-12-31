@@ -1,4 +1,5 @@
 import {expand} from './services/intelligence.js';
+import {descriptionText} from './services/description.js';
 import { createHash } from 'node:crypto';
 export const defaults = {
   paused: false, timezone: 'Europe/Sofia', quiet: '22:00-08:00',
@@ -194,7 +195,7 @@ export function normalizeJob(j) {
   }
   const location=String(j.location||'').slice(0,200);
   const mode=j.mode||(/^remote\b/i.test(location.trim())||/\bremote\s*$/i.test(title)?'remote':'');
-  return {...j, url, applyUrl, mode, id:idFor(url), title, company:String(j.company||'').slice(0,150), location, description:String(j.description||'').slice(0,14000), level: j.level || title.match(/\b(senior|junior|middle|mid|lead|principal|intern)\b/i)?.[0]?.toLowerCase() || ''};
+  return {...j, url, applyUrl, mode, id:idFor(url), title, company:String(j.company||'').slice(0,150), location, description:descriptionText(j.description).slice(0,14000), level: j.level || title.match(/\b(senior|junior|middle|mid|lead|principal|intern)\b/i)?.[0]?.toLowerCase() || ''};
 }
 export const list = s => s.split(',').map(x=>x.trim()).filter(Boolean).slice(0,30);
 export const sleep = ms => new Promise(r => setTimeout(r, ms));

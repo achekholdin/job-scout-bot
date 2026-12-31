@@ -1,6 +1,6 @@
 {
   "name": "telegram-job-scout",
-  "version": "3.0.55",
+  "version": "3.0.56",
   "private": true,
   "type": "module",
   "description": "Personal Telegram job monitor with configurable searches and optional local AI",
@@ -19,10 +19,18 @@
   },
   "dependencies": {
     "cheerio": "1.2.0",
+    "domutils": "file:compat/domutils",
     "fflate": "0.8.4",
     "imapflow": "2.0.0",
-    "mailparser": "3.9.24",
+    "mailparser": "3.15.17",
     "pdfjs-dist": "6.5.438",
     "robots-parser": "3.0.1"
+  },
+  "overrides": {
+    "cheerio": {
+      "css-what": "8.1.0",
+      "domutils@^3": "$domutils",
+      "parse5": "8.1.1"
+    }
   }
 }

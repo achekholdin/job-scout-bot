@@ -422,6 +422,23 @@ test('display settings are confirmed, isolated, resettable and bound to the curr
   assert.equal(ui.user.config().display.size,5);
 });
 
+test('Details and Full description show clean text without repeating the source',async t=>{
+  const ui=setup(t);
+  ui.ingest([normalizeJob({title:'QA Engineer',url:'https://example.org/xebia',source:'Xebia CEE',company:'Xebia CEE',
+    description:'<p class="x_x_MsoNormal">Engineering<span lang="EN-US">&nbsp;partner</span></p><p>'+
+      'Testing &amp; Automation. '.repeat(85)+'</p>'})]);
+  await ui.send('/find');
+  await ui.click('1');
+  await ui.click('Details');
+  assert.equal(ui.last.text.match(/Xebia CEE/g)?.length,1);
+  assert.match(ui.last.text,/Engineering partner\nTesting & Automation/);
+  for(const label of ['Full description','Next page']){
+    await ui.click(label);
+    assert.match(ui.last.text,/Testing & Automation/);
+    assert.doesNotMatch(ui.last.text,/<[^>]*>|&nbsp;|&amp;|MsoNormal/);
+  }
+});
+
 test('menu resumes the current slot, original vacancy text survives localization in all three languages',async t=>{
   const ui=setup(t);
   ui.ingest([1,2,3].map(i=>normalizeJob({title:'QA Engineer '+i,url:'https://example.org/resume/'+i,

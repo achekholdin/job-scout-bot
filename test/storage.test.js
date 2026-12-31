@@ -21,6 +21,32 @@ function tempDatabase(t) {
   return {dir, path:join(dir, 'jobs.sqlite')};
 }
 
+test('existing HTML descriptions migrate once with a backup and synchronized publications and search',t=>{
+  const {path}=tempDatabase(t);
+  const original=new Store(path,{owner});
+  const html='<p class="MsoNormal">QA<span>&nbsp;Engineer</span></p><p>Playwright</p>';
+  original.ingest([{...job,description:html}],original.get('sources',1),original.all('searches'));
+  original.close();
+  const old=new DatabaseSync(path);
+  old.exec("DELETE FROM settings WHERE key='plain_descriptions_v1'");
+  old.close();
+
+  const migrated=new Store(path,{owner});
+  const backup=new DatabaseSync(migrated.backupPath,{readOnly:true});
+  const db=new DatabaseSync(path,{readOnly:true});
+  try {
+    assert.equal(JSON.parse(backup.prepare('SELECT data FROM jobs').get().data).description,html);
+    const text='QA Engineer\nPlaywright';
+    assert.equal(migrated.getJob(job.id).description,text);
+    assert.equal(JSON.parse(db.prepare('SELECT data FROM publications').get().data).description,text);
+    assert.equal(db.prepare("SELECT description FROM job_text WHERE job_text MATCH 'Playwright'").get().description,text);
+    assert.equal(db.prepare("SELECT 1 FROM job_text WHERE job_text MATCH 'MsoNormal'").get(),undefined);
+  } finally {db.close();backup.close();migrated.close();}
+  const reopened=new Store(path,{owner});
+  assert.equal(reopened.backupPath,undefined);
+  reopened.close();
+});
+
 function legacy(path) {
   const db = new DatabaseSync(path);
   db.exec(`

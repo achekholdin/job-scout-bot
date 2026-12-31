@@ -3,6 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { defaults, defaultSearch } from './core.js';
 import { migratePrivateSources } from './repositories/sqlite/private-migration.js';
+import { migrateDescriptions } from './repositories/sqlite/description-migration.js';
 
 export class OwnershipError extends Error {}
 
@@ -28,13 +29,15 @@ export function initialize(db, path, { owner, confirmOwner, timezone = 'Europe/S
   }
   const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all().map(r => r.name));
   const bound = tables.has('users');
+  let privateSourcesReady = false;
   if (bound) {
     const user = db.prepare("SELECT user_id FROM users WHERE role='owner'").get();
     if (user?.user_id !== owner) {
       throw new OwnershipError('Database belongs to another owner. Check TELEGRAM_OWNER_ID and DATA_DIR.');
     }
     if (confirmOwner !== undefined) throw new OwnershipError('Database already linked. Start without --bind-owner.');
-    if (db.prepare("SELECT 1 FROM settings WHERE key='private_sources_v1'").get()) return;
+    privateSourcesReady = !!db.prepare("SELECT 1 FROM settings WHERE key='private_sources_v1'").get();
+    if (privateSourcesReady && db.prepare("SELECT 1 FROM settings WHERE key='plain_descriptions_v1'").get()) return;
   }
 
   const legacy = tables.size > 0;
@@ -43,14 +46,16 @@ export function initialize(db, path, { owner, confirmOwner, timezone = 'Europe/S
   }
   if (!legacy && confirmOwner !== undefined) throw new OwnershipError('No legacy database to link. Check DATA_DIR.');
 
-  const snapshot = legacy ? backup(db, path, bound ? 'before-private-' : 'before-owner-') : undefined;
+  const prefix = privateSourcesReady ? 'before-descriptions-' : bound ? 'before-private-' : 'before-owner-';
+  const snapshot = legacy ? backup(db, path, prefix) : undefined;
   db.exec('BEGIN IMMEDIATE');
   try {
     if (!bound) {
       createCatalog(db);
       migratePersonalData(db, tables, owner, timezone);
     }
-    migratePrivateSources(db, owner);
+    if (!privateSourcesReady) migratePrivateSources(db, owner);
+    migrateDescriptions(db);
     if (db.prepare('PRAGMA foreign_key_check').get()) throw Error('Invalid ownership reference');
     db.exec('COMMIT');
     return snapshot;

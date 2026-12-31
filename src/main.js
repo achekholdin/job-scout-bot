@@ -96,7 +96,7 @@ if (action === "--bind-owner") {
   console.log("Owner linked. Verified backup:", store.backupPath);
   process.exit(0);
 }
-if (store.backupPath) console.log("Private sources isolated. Backup:", store.backupPath);
+if (store.backupPath) console.log("Database migrated. Backup:", store.backupPath);
 store.installCompanySources(companies);
 store.installCompanySources(europeCompanies, 'europe');
 store.metrics.start();

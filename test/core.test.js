@@ -62,6 +62,19 @@ test('JSON-LD JobPosting and script text parsed without execution',()=>{
  const jobs=parseHtml(`<script type="application/ld+json">${JSON.stringify({'@type':'JobPosting',title:'QA Engineer',url:'https://example.org/jobs/1',description:'<b>API testing</b>',hiringOrganization:{name:'Example'},jobLocationType:'TELECOMMUTE'})}</script>`,{type:'html',url:'https://example.org',selector:'a.job',name:'Example',id:1});
  assert.equal(jobs[0].mode,'remote');assert.equal(jobs[0].description,'API testing');
 });
+test('Greenhouse decodes escaped Word HTML before clipping and preserves list boundaries', async()=>{
+ const content='&lt;p class=&quot;x_x_MsoNormal&quot;&gt;Xebia&lt;span lang=&quot;EN-US&quot;&gt;&amp;nbsp;CEE&lt;/span&gt;&lt;/p&gt;'+
+   '&lt;p&gt;Requirements&lt;/p&gt;&lt;ul&gt;&lt;li&gt;C++ &amp;amp; SQL&lt;/li&gt;&lt;li&gt;QA&lt;/li&gt;&lt;/ul&gt;';
+ const data={jobs:[{title:'QA Engineer',absolute_url:'https://example.org/1',content}]};
+ const {jobs}=await collect({type:'greenhouse',board:'xebiacee',name:'Xebia CEE'},async()=>JSON.stringify(data));
+ assert.equal(jobs[0].description,'Xebia CEE\nRequirements\n• C++ & SQL\n• QA');
+ assert.equal(normalizeJob(jobs[0]).description,jobs[0].description);
+ const plain='List<T> and C#\n2 < 5 && 7 > 3';
+ assert.equal(job(1,{description:plain}).description,plain);
+ assert.equal(job(1,{description:'<style>hidden</style><p>Lead<br>QA</p><script>hidden</script>'}).description,'Lead\nQA');
+ assert.equal(job(1,{description:'\\<ul>\\<li>\\<p>QA\\&nbsp;Engineer\\</p>\\</li>\\</ul>'}).description,'• QA Engineer');
+ assert.equal(job(1,{description:'<p class="'+'x'.repeat(15000)+'">QA</p>'}).description,'QA');
+});
 test('email extracts only recognized job URLs, skips unsubscribe and generic labels',()=>{
  const html='<a href="https://www.linkedin.com/jobs/view/123?trk=alert">Senior QA Engineer</a><a href="https://www.linkedin.com/jobs/view/123">View job</a><a href="https://evil.example/">QA Engineer</a><a href="https://www.jobs.bg/job.php?job_sid=44">Manual QA</a>';
  const jobs=parseEmail(html,'',{id:1,name:'Email'});assert.equal(jobs.length,2);assert.equal(jobs[0].url,'https://www.linkedin.com/jobs/view/123');assert.equal(jobs[0].location,'');
