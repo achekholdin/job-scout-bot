@@ -1,6 +1,6 @@
 import {Worker} from 'node:worker_threads';
 import {phrase} from '../core.js';
-const known=['SQL','Java','JavaScript','Python','Playwright','Selenium','Postman','REST API','Docker','Kubernetes','TypeScript','React','Excel','AWS','C#','C++','Jira','Git'];
+import {knownSkills as known} from './skills.js';
 export function extractCV(data){
   return new Promise(resolve=>{
     const worker=new Worker(new URL('./cv-worker.js',import.meta.url),{workerData:data,resourceLimits:{maxOldGenerationSizeMb:128}});

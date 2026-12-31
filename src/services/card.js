@@ -1,9 +1,9 @@
-import {countries,pay,linkFor,mode,fitLabel,when,words,state,reasonText} from './listing.js';
+import {linkFor,mode,words,reasonText} from './listing.js';
 import {tr} from './i18n.js';
 import {languageSummary} from './languages.js';
-import {score} from './score.js';
+import {vacancyView} from './vacancy-view.js';
 import {evaluate} from '../core.js';
-import {sections,clip,evidence,changes} from './evidence.js';
+import {clip} from './evidence.js';
 import {temporary} from './quick.js';
 const key=(text,callback_data)=>({text,callback_data});
 const lines=items=>items.filter(Boolean).join('\n');
@@ -12,10 +12,9 @@ export function card(ui,job,page,action,notice,searchId){
   const say=(...args)=>words(lang,...args);
   const marks=store.marks(id);
   const applied=marks.includes('applied'),hidden=marks.includes('hidden'),saved=marks.includes('saved');
-  const fit=score(job,config.career);
-  const open=job.active!==false;
-  const proof=evidence(job,config,fit);
-  const blocks=sections(job.description,lang);
+  const search=store.get('searches',searchId||page?.searchId||0);
+  const view=vacancyView(job,config,search);
+  const {open,title,proof,closedStatus}=view;
   const button=(text,cmd)=>key(text,'job '+cmd+' '+id);
   const back=button('View job','show');
   const show=(text,rows)=>{
@@ -24,15 +23,7 @@ export function card(ui,job,page,action,notice,searchId){
     ui.replies.items.at(-1).verbatim=true;
     return result;
   };
-  const title='🔎 '+job.title;
   const employer=[job.company,job.location,mode(job,lang)].filter(Boolean).join(' · ');
-  const country=[proof.access,(!proof.access||job.remoteCountries?.length)&&countries(job,lang)].filter(Boolean).join('\n');
-  const salary=pay(job.salary,lang)||say('Salary not listed','Зарплата не указана','Заплата не е посочена');
-  const sources=[...new Set([job.credit,job.source].filter(Boolean))];
-  const source=[...sources.filter(name=>name!==job.company||name===job.credit),
-    job.lastSeenAt&&say('Last seen ','Проверено ','Проверено ')+when(job.lastSeenAt,config)].filter(Boolean).join(' · ');
-  const zones=job.timezoneRestrictions?.length?'UTC · '+job.timezoneRestrictions.join(', '):'';
-  const heading=lines([title,employer,country,zones,salary]);
   const index=page?.ids.indexOf(id);
   const move=(label,step)=>key(label,'job show '+page.ids[index+step]);
   const more=button(say('More','Ещё','Още'),'more');
@@ -56,9 +47,8 @@ export function card(ui,job,page,action,notice,searchId){
     return show(lines([title,tr(lang,notice)]),rows);
   }
   if(action==='why'){
-    const search=store.get('searches',page?.searchId||0);
     const evaluation=search&&evaluate(job,{...temporary(search,page?.filters),enabled:true});
-    return show(lines([heading,clip(languageSummary(job,lang,true),650),proof.detail,search?.name,evaluation&&reasonText(evaluation.reasons,lang)]),[[key('My profile','career')],[back]]);
+    return show(lines([view.fullHeading,closedStatus,clip(languageSummary(job,lang,true),650),proof.detail,search?.name,evaluation&&reasonText(evaluation.reasons,lang)]),[[key('My profile','career')],[back]]);
   }
   if(action==='details'||action.startsWith('full')){
     const num=Number(action.slice(4))||0;
@@ -70,14 +60,12 @@ export function card(ui,job,page,action,notice,searchId){
       if(Array.from(desc).length>num*1650) nav.push(button('Next page','full'+(num+1)));
       if(nav.length) rows.push(nav);
       if(store.role==='owner'&&config.ai) rows.push([key(say('Translate page','Перевести страницу','Преведи страницата'),'coach translate '+id+' '+num)]);
-      return show(lines([title,Array.from(desc).slice((num-1)*1650,num*1650).join('')]),[...rows,[back]]);
+      return show(lines([title,closedStatus,Array.from(desc).slice((num-1)*1650,num*1650).join('')]),[...rows,[back]]);
     }
-    if(desc.length>650||blocks.length||(desc&&config.ai&&store.role==='owner')) rows.push([button(say('Full description','Полное описание','Цялото описание'),'full1')]);
-    const otherSources=job.listedBy?.filter(name=>name!==job.company&&!sources.includes(name)).join(', ');
-    const summary=blocks.length?blocks.map(b=>b.label+'\n'+clip(b.body,245)).join('\n\n'):clip(desc,650);
-    return show([lines([heading,clip(languageSummary(job,lang),220),job.level,job.employmentType,source,
-      clip(otherSources,160),clip(changes(job.changes,lang),400)]),summary,
-      tr(lang,'Mark applied records your application here. It does not send a résumé.')].filter(Boolean).join('\n\n'),[...rows,[why,more],[back]]);
+    if(desc) rows.push([button(say('Full description','Полное описание','Цялото описание'),'full1')]);
+    if(open) rows.push([job.url?.startsWith('https://')&&job.url.length<=1024?
+      {text:'Open job',url:job.url}:button('Original link','link')]);
+    return show(view.details(),[...rows,[why,more],[back]]);
   }
   const link=linkFor(job);
   const rows=[];
@@ -94,25 +82,9 @@ export function card(ui,job,page,action,notice,searchId){
   nav.push(key(page?'Back to results':'Find jobs',page?.back||'find'));
   if(page&&index<page.ids.length-1) nav.push(move('Next job',1));
   rows.push(nav);
-  const search=store.get('searches',searchId||page?.searchId||0);
   const review=search&&evaluate(job,{...temporary(search,page?.filters),enabled:true});
-  const prefs=config.display||{};
-  const compact=prefs.density==='compact'||page?.mode==='quick';
-  const detailed=prefs.density==='detailed'&&!compact;
-  const limit=detailed?440:145;
-  const missing=config.career?.skills?.filter(s=>!proof.found.includes(s)).slice(0,3);
-  const text=lines([title,!open&&'🔴 '+state(job,lang),
-    [job.company,job.location,prefs.mode!==false&&mode(job,lang)].filter(Boolean).join(' · '),
-    country,zones,prefs.pay!==false&&salary,clip(languageSummary(job,lang),compact?75:220),
-    review?.kind==='incomplete'&&clip(reasonText(review.reasons,lang),200),
-    open&&prefs.score!==false&&fitLabel(fit,lang),
-    !compact&&[job.level,job.employmentType].filter(Boolean).join(' · '),
-    prefs.skills!==false&&proof.found.length>0&&'✓ '+proof.found.slice(0,5).join(' · '),
-    !compact&&prefs.skills!==false&&missing?.length>0&&say('Not mentioned · ','Не указаны · ','Не са посочени · ')+missing.join(' · '),
-    !compact&&clip(blocks[0]?.body||job.description,limit),
-    detailed&&clip(changes(job.changes,lang),350),
-    [open&&state(job,lang),(job.credit||prefs.source!==false)&&source].filter(Boolean).join(' · '),
-    prefs.date!==false&&when(job.publishedAt,config)&&tr(lang,'Published')+' · '+when(job.publishedAt,config),
+  const compact=config.display?.density==='compact'||page?.mode==='quick';
+  const text=lines([view.summary(compact,review?.kind==='incomplete'&&reasonText(review.reasons,lang)),
     [saved&&'★',applied&&'📨',hidden&&tr(lang,'Hidden'),page&&((index+1)+' / '+page.ids.length)].filter(Boolean).join(' · '),
     tr(lang,notice),action==='applied'&&tr(lang,'Mark applied records your application here. It does not send a résumé.')]);
   return show(text,rows);

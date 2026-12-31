@@ -427,7 +427,7 @@ test('vacancy message omits missing fields and displays a known salary',()=>{
  const missing=jobMessage(job(1,{salary:{max:null}}),['QA']);
  assert.doesNotMatch(missing,/Company:|Location:|Format:|Salary:/);
  const known=jobMessage(job(2,{company:'Example',location:'Sofia',mode:'hybrid',salary:{max:3000,currency:'EUR',period:'month',kind:'net'}}),['QA']);
- assert.match(known,/Company: Example\nLocation: Sofia\nFormat: Hybrid\nSalary: up to 3,000 EUR \/ month \(net\)/);
+ assert.match(known,/🏢 Example\n🌍 Sofia\n🔀 Hybrid\n\n💰 up to 3,000 EUR \/ month \(net\)/);
 });
 test('unsafe source host rejected',()=>{assert.throws(()=>checkUrl('http://127.0.0.1'));assert.throws(()=>checkUrl('https://evil.example'));assert.throws(()=>checkUrl('https://dev.bg:8443'));assert.equal(checkUrl('https://dev.bg/').hostname,'dev.bg');});
 test('Telegram API failure sanitizes token and respects retry_after',async()=>{

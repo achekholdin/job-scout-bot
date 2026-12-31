@@ -53,7 +53,7 @@ export function evidence(j,config,fit){
       return tr(lang,name)+' · '+result;
     }),
     say('Weighted profile criteria. Unknowns earn no points.','Баллы зависят от веса критериев профиля. При нехватке данных баллы не начисляются.','Оценката зависи от тежестта на критериите. При липса на данни няма точки.')];
-  return {found,access,detail:detail.filter(Boolean).join('\n')};
+  return {found,missing,access,detail:detail.filter(Boolean).join('\n')};
 }
 export function changes(changed,lang){
   const labels={mode:'Format',salary:'Salary',location:'Location',description:'Description',title:'Title',active:'Reopened'};

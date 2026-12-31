@@ -1,4 +1,7 @@
-import {pay,linkFor,countries,mode} from './services/listing.js';
+import {linkFor,words} from './services/listing.js';
+import {vacancyView} from './services/vacancy-view.js';
+import {clip} from './services/evidence.js';
+import {tr} from './services/i18n.js';
 export class Telegram {
   constructor(token,fetcher=fetch,metrics) {this.token=token;this.fetcher=fetcher;this.metrics=metrics;}
   async call(method,data={}) {
@@ -81,26 +84,16 @@ export function jobActions(j,marks=[]) {
   ],[marks.includes('hidden')?key('Undo hide',`job unhide ${j.id}`):key('Not interested',`job hidden ${j.id}`)]);
   return {inline_keyboard:rows};
 }
-export function jobMessage(j,hits,ai='',details=false,lang='en') {
-  const salary=pay(j.salary,lang);
-  const lines=[`🔎 ${j.title}`];
-  if(j.company?.trim()) lines.push(`Company: ${j.company}`);
-  if(j.location?.trim()) lines.push(`Location: ${j.location}`);
-  if(j.mode?.trim()&&j.mode!=='unknown') lines.push('Format: '+mode(j,lang));
-  if(countries(j,lang)) lines.push(countries(j,lang));
-  if(salary) lines.push(`Salary: ${salary}`);
-  if(j.credit) lines.push(j.credit);
-  if(j.source) lines.push(`Source: ${j.source}`);
-  if(hits.length) lines.push(`Searches: ${hits.join(', ')}`);
-  if(j.email) lines.push('From an email alert. Description and other fields may be missing.');
-  if(ai) lines.push('',ai);
-  if(details) {
-    if(j.active===false) lines.push('This listing has closed.');
-    if(j.publishedAt && Number.isFinite(Date.parse(j.publishedAt))) lines.push('Published '+new Date(j.publishedAt).toISOString().slice(0,10));
-    if(j.description) lines.push('',j.description.slice(0,650)+(j.description.length>650?'…':''));
-    lines.push('','Mark applied records your application here. It does not send a résumé.');
-  }
-  const link=j.active!==false&&(!details||!linkFor(j))&&(linkFor(j)||linkFor(j,3700));
+export function jobMessage(j,hits,extra='',details=false,config={},search) {
+  if(typeof config==='string') config={language:config};
+  const lang=config.language;
+  const view=vacancyView(j,config,search);
+  const lines=[details?view.details():view.summary(config.display?.density==='compact')];
+  if(hits.length) lines.push(tr(lang,'Searches')+' · '+hits.join(', '));
+  if(j.email) lines.push(words(lang,'Email alert · Some details may be missing.',
+    'Из письма · Часть данных может отсутствовать.','От имейл · Възможно е да липсват данни.'));
+  if(extra) lines.push(extra);
+  const link=view.open&&(!details||!linkFor(j))&&(linkFor(j)||linkFor(j,3700));
   const suffix=link?'\n\n'+link:'';
-  return lines.join('\n').slice(0,3900-suffix.length)+suffix;
+  return clip(lines.join('\n'),3900-suffix.length)+suffix;
 }

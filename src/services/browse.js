@@ -1,4 +1,5 @@
-import {accessLabel,countries,pay,mode,fitLabel,state,when,words,reasonText} from './listing.js';
+import {countries,pay,mode,fitLabel,when,words,reasonText} from './listing.js';
+import {countryHint,locationText,statusLine} from './vacancy-view.js';
 import {score} from './score.js';
 import {evaluate} from '../core.js';
 import {tr} from './i18n.js';
@@ -103,14 +104,15 @@ export function results(ui,args){
     const badges=[marks.includes('saved')?'★':'',marks.includes('applied')?'📨':'',marks.includes('hidden')?'−':''].join('');
     const number=items.length+1;
     const result=search&&evaluate(j,{...temporary(search,view.filters),enabled:true});
-    const offer=[prefs.pay!==false&&(pay(j.salary,lang)||(!compact&&say('Salary not listed','Зарплата не указана','Заплата не е посочена'))),
-      state(j,lang),prefs.score!==false&&fitLabel(score(j,config.career),lang),
+    const salary=pay(j.salary,lang)||(!compact&&say('Salary not listed','Зарплата не указана','Заплата не е посочена'));
+    const offer=[prefs.pay!==false&&salary&&'💰 '+salary,
+      statusLine(j,lang),prefs.score!==false&&fitLabel(score(j,config.career),lang),
       prefs.date!==false&&!compact&&when(j.publishedAt,config)&&tr(lang,'Published')+' · '+when(j.publishedAt,config),
       prefs.source!==false&&prefs.density==='detailed'&&j.source,
       result?.kind==='incomplete'&&reasonText(result.reasons,lang)].filter(Boolean).join(' · ');
-    const company=[clip(j.company,34),!compact&&clip(j.location,30),prefs.mode!==false&&mode(j,lang)].filter(Boolean).join(' · ');
-    const eligibility=[accessLabel(j,config.career?.country||search?.remoteFrom,lang),
-      (j.remoteCountries?.length||(!config.career?.country&&!search?.remoteFrom))&&clip(countries(j,lang),85)].filter(Boolean).join(' · ');
+    const company=[j.company&&'🏢 '+clip(j.company,34),!compact&&clip(locationText(j),30),prefs.mode!==false&&mode(j,lang)].filter(Boolean).join(' · ');
+    const eligibility=prefs.mode!==false&&[countryHint(j,config.career?.country||search?.remoteFrom,lang),
+      (j.remoteCountries?.length||(!config.career?.country&&!search?.remoteFrom&&!j.worldwide))&&clip(countries(j,lang),85)].filter(Boolean).join(' · ');
     const details=[j.credit,company,eligibility,offer].filter(Boolean).join(compact?' · ':'\n');
     items.push(number+'. '+badges+clip(j.title,compact?55:90)+'\n'+clip(details,size>5?230:compact?185:380));
     buttons.push(key(String(number),'job show '+id));
