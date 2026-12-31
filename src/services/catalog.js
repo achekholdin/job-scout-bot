@@ -10,7 +10,7 @@ function mayHaveNewMatches(job, previous) {
     matchingFields.some(field=>!isDeepStrictEqual(job[field],previous[field]));
 }
 
-const detailFields = ['mode','location','description','company','salary','remoteCountries'];
+const detailFields = ['mode','location','description','company','salary','remoteCountries','publishedAt','employmentType'];
 const mergedFields = ['company','location','description','mode','level','salary','publishedAt',
   'applyUrl','employmentType','countries','timezoneRestrictions'];
 
@@ -29,9 +29,9 @@ function savePublications(jobs, items, source, seenAt) {
     const id = jobs.resolveLinks(item.id, link&&applications.get(link)===item.id?link:null, source.private,source.id,item);
     if (seen.has(id)) continue;
     const job = {...item, id, sourceId: source.id};
-    if (source.type === 'devbg' && !item.detailFetched) {
+    if (['devbg','smartrecruiters','successfactors'].includes(source.type) && !item.detailFetched && !item.description) {
       const previous = jobs.publication(id, source.id);
-      if (previous?.detailFetched > seenAt - 7 * 86400000) {
+      if (previous?.detailFetched > seenAt - 7 * 86400000 && previous.title===job.title) {
         for (const field of detailFields) {
           if (!job[field] && previous[field]) job[field] = previous[field];
         }

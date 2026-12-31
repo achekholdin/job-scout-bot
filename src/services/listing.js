@@ -13,7 +13,8 @@ export function pay(s,lang='en'){
     min?words(lang,'from ','от ','от ')+n(s.min):words(lang,'up to ','до ','до ')+n(s.max);
   const period={year:words(lang,'year','год','година'),month:words(lang,'month','месяц','месец'),hour:words(lang,'hour','час','час')}[s.period];
   const kind={net:words(lang,'net','на руки','нето'),gross:words(lang,'gross','до налогов','бруто')}[s.kind];
-  return [value,s.currency,period&&'/ '+period,kind&&'('+kind+')'].filter(Boolean).join(' ');
+  const origin=s.fromText&&words(lang,'· from description','· из описания','· от описанието');
+  return [value,s.currency,period&&'/ '+period,kind&&'('+kind+')',origin].filter(Boolean).join(' ');
 }
 export function linkFor(j,limit=1024){
   return [j.applyUrl,j.url].find(url=>url?.startsWith('https://')&&url.length<=limit);

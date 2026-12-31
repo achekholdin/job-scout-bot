@@ -58,7 +58,7 @@ export function parseHtml(html, source) {
     const sal=j.baseSalary, value=sal?.value;
     const remoteCountries=[j.applicantLocationRequirements].flat().filter(requirement=>requirement?.['@type']==='Country').map(requirement=>requirement.name).filter(Boolean);
     let url; try {url=new URL(j.url||source.url,source.url).href;} catch {return null;}
-    return safeJob({title:j.title,url,company:j.hiringOrganization?.name,description:plain(j.description),location:loc,countries,remoteCountries,publishedAt:j.datePosted,mode:j.jobLocationType==='TELECOMMUTE'?'remote':'',salary:sal&&value?{min:amount(value.minValue??value.value),max:amount(value.maxValue??value.value),currency:sal.currency,period:({MONTH:'month',YEAR:'year',HOUR:'hour'})[value.unitText],kind:'unknown'}:null});
+    return safeJob({title:j.title,url,company:j.hiringOrganization?.name,description:plain(j.description),location:loc,countries,remoteCountries,publishedAt:j.datePosted,employmentType:j.employmentType,mode:j.jobLocationType==='TELECOMMUTE'?'remote':'',salary:sal&&value?{min:amount(value.minValue??value.value),max:amount(value.maxValue??value.value),currency:sal.currency,period:({MONTH:'month',YEAR:'year',HOUR:'hour'})[value.unitText],kind:'unknown'}:null});
   }).filter(Boolean);
   if(!jobs.length) {
     const selector=source.type==='devbg'?'a[href*="/company/jobads/"]':source.selector;
@@ -127,7 +127,7 @@ async function enrichDevBg(jobs,loadHtml) {
   for(const [url,entry] of detailsCache) if(entry.expires<Date.now()) detailsCache.delete(url);
   for(const [index,job] of jobs.entries()) {
     const url=new URL(job.url);
-    if(job.mode||url.origin!=='https://dev.bg'||!url.pathname.startsWith('/company/jobads/')||!any(job.title,[...qaTitles,'Tester','Test Engineer'])) continue;
+    if((job.mode&&job.description)||url.origin!=='https://dev.bg'||!url.pathname.startsWith('/company/jobads/')||!any(job.title,[...qaTitles,'Tester','Test Engineer'])) continue;
     if(!detailsCache.has(job.url)&&requests<3) {
       if(requests++) await sleep(500);
       let detail=null, ttl=86400000;
@@ -140,8 +140,75 @@ async function enrichDevBg(jobs,loadHtml) {
     const entry=detailsCache.get(job.url),detail=entry?.detail;
     if(detail&&(detail.description||detail.mode||detail.company||detail.location)) jobs[index]={...job,detailFetched:entry.fetched,description:detail.description||job.description,mode:detail.mode||job.mode,
       location:detail.location||job.location,company:detail.company||job.company,countries:detail.countries?.length?detail.countries:job.countries,
-      remoteCountries:detail.remoteCountries||job.remoteCountries,salary:detail.salary||job.salary};
+      remoteCountries:detail.remoteCountries||job.remoteCountries,salary:detail.salary||job.salary,
+      publishedAt:detail.publishedAt||job.publishedAt,employmentType:detail.employmentType||job.employmentType};
   }
+}
+
+async function postingDetail(source,job,load,loadHtml){
+  if(source.type==='smartrecruiters'){
+    const company=encodeURIComponent(source.board);
+    const id=new URL(job.url).pathname.split('/').at(-1);
+    if(!id||!job.url.startsWith('https://jobs.smartrecruiters.com/'+company+'/')) return;
+    const url='https://api.smartrecruiters.com/v1/companies/'+company+'/postings/'+id;
+    const data=JSON.parse(await load(url,2000000,new Set(['api.smartrecruiters.com'])));
+    if(![data.id,data.uuid].some(v=>v!=null&&encodeURIComponent(v)===id)) return;
+    const parts=data.jobAd?.sections;
+    if(!parts) return;
+    const description=['jobDescription','qualifications','additionalInformation','companyDescription']
+      .map(key=>parts[key]).filter(part=>part?.text)
+      .map(part=>[plain(part.title),plain(part.text)].filter(Boolean).join('\n')).join('\n');
+    return normalizeJob({...job,description,employmentType:data.typeOfEmployment?.label||job.employmentType});
+  }
+  const origin=new URL(source.url);
+  if(new URL(job.url).origin!==origin.origin) return;
+  const html=await loadHtml(job.url,new Set([origin.hostname]),2000000);
+  const details=parseHtml(html,{url:job.url});
+  const sameTitle=title=>title.replace(/\s+/g,' ').trim().toLowerCase()===job.title.toLowerCase();
+  const structured=details.find(item=>item.id===job.id&&sameTitle(item.title));
+  if(structured?.description||details.length>1) return structured;
+  const $=cheerio.load(html);
+  if(!sameTitle($('h1').first().text())) return structured;
+  const body=$('[itemprop="description"],.jobdescription,.job-description').first();
+  if(!body.length) return structured;
+  return normalizeJob({...job,...structured,description:body.html()});
+}
+
+// Keep summary pagination independent of optional detail requests. Only use
+// public job identifiers, never the reader's profile, when retrieving a posting.
+export async function collectForScan(source,searches,userId,load=getText,loadHtml=getHtml){
+  const result=await collect(source,load,loadHtml,searches,userId);
+  if(isPrivateSource(source)||!['smartrecruiters','successfactors'].includes(source.type)) return result;
+  const terms=queryTerms(searches).filter(Boolean);
+  if(!terms.length) return result;
+  const now=Date.now();
+  for(const [key,entry] of detailsCache) if(entry.expires<=now) detailsCache.delete(key);
+  let budget=3;
+  for(const job of result.jobs){
+    if(job.description||!any(job.title,terms)) continue;
+    const key=job.url+'\n'+job.title;
+    let entry=detailsCache.get(key);
+    if(!entry&&budget>0){
+      budget--;
+      let detail;
+      try {
+        detail=await postingDetail(source,job,load,loadHtml);
+      } catch(error) {
+        if(error.retryAt||error.status===429) budget=0;
+      }
+      const fetched=Date.now();
+      entry={detail,fetched,expires:fetched+(detail?.description?86400000:3600000)};
+      detailsCache.set(key,entry);
+    }
+    if(!entry?.detail?.description) continue;
+    const detail=entry.detail;
+    job.description=detail.description;
+    job.detailFetched=entry.fetched;
+    for(const field of ['employmentType','mode','location','publishedAt','salary','remoteCountries']){
+      if(!job[field]&&detail[field]) job[field]=detail[field];
+    }
+  }
+  return result;
 }
 
 export async function collect(source, load=getText, loadHtml=getHtml, searches=[], userId) {

@@ -1,4 +1,4 @@
-import { collect } from './sources.js';
+import { collectForScan } from './sources.js';
 import { Delivery } from './services/delivery.js';
 import { sourceHost, sourceKey } from './boards.js';
 import { isPrivateSource } from './services/visibility.js';
@@ -15,7 +15,7 @@ function collectionKey(source) {
 
 
 export class Engine {
-  constructor(store,tg,collector=(source,searches)=>collect(source,undefined,undefined,searches,store.userId),wait) {
+  constructor(store,tg,collector=(source,searches)=>collectForScan(source,searches,store.userId),wait) {
     this.store=store;
     this.tg=tg;
     this.collector=async (source,searches=[])=>{
